@@ -27,7 +27,8 @@ class MainTitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return GetX<NavCtrl>(builder: (controller) {
       return <Widget>[
-        Image.asset("assets/images/Icon-app.png", height: 30, width: 30),
+        Image.asset("assets/images/Icon-app.png",
+            height: 30, width: 30, cacheWidth: 96, cacheHeight: 96),
         const SizedBox(width: 6),
         Text(
             "OASX / ${controller.selectedScript.value.toUpperCase()} /  ${controller.selectedMenu.value.tr}",
@@ -53,7 +54,8 @@ class LoginTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return <Widget>[
-      Image.asset("assets/images/Icon-app.png", height: 30, width: 30),
+      Image.asset("assets/images/Icon-app.png",
+          height: 30, width: 30, cacheWidth: 96, cacheHeight: 96),
       const SizedBox(width: 6),
       Text("OASX / ${I18n.login.tr}",
           style: Theme.of(context).textTheme.titleMedium),
@@ -82,7 +84,8 @@ class SettingTitle extends StatelessWidget {
     };
     return <Widget>[
       if (backButton) BackButton(onPressed: () => Get.offAllNamed('/main')),
-      Image.asset("assets/images/Icon-app.png", height: 30, width: 30),
+      Image.asset("assets/images/Icon-app.png",
+          height: 30, width: 30, cacheWidth: 96, cacheHeight: 96),
       const SizedBox(width: 6),
       Text("OASX / ${I18n.setting.tr}",
           style: Theme.of(context).textTheme.titleMedium),
@@ -116,7 +119,8 @@ class ServerTitle extends StatelessWidget {
         }
         return const SizedBox();
       }),
-      Image.asset("assets/images/Icon-app.png", height: 30, width: 30),
+      Image.asset("assets/images/Icon-app.png",
+          height: 30, width: 30, cacheWidth: 96, cacheHeight: 96),
       const SizedBox(width: 6),
       Text("OASX / Server", style: Theme.of(context).textTheme.titleMedium),
       PlatformUtils.isWindows

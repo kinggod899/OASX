@@ -4,6 +4,7 @@ import 'package:oasx/model/script_model.dart';
 import 'package:oasx/service/script_service.dart';
 import 'package:oasx/service/window_service.dart';
 import 'package:oasx/translation/i18n_content.dart';
+import 'package:oasx/utils/app_visibility.dart';
 import 'package:oasx/utils/platform_utils.dart';
 import 'package:oasx/views/overview/overview_view.dart';
 import 'package:system_tray/system_tray.dart';
@@ -28,6 +29,7 @@ class SystemTrayService extends GetxService {
     _systemTray.registerSystemTrayEventHandler((eventName) async {
       if (eventName == kSystemTrayEventClick) {
         // 单击默认显示窗口
+        AppVisibility.setWindowVisible(true);
         await windowManager.show();
         await windowManager.focus();
       } else if (eventName == kSystemTrayEventRightClick) {
@@ -54,6 +56,7 @@ class SystemTrayService extends GetxService {
       MenuItemLabel(
         label: I18n.showWindow.tr,
         onClicked: (_) async {
+          AppVisibility.setWindowVisible(true);
           await windowManager.show();
           await windowManager.focus();
         },

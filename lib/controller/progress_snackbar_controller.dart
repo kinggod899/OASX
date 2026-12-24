@@ -25,6 +25,8 @@ class ProgressSnackbarController extends GetxController
   void onClose() {
     _snackbarController?.close();
     _snackbarController = null;
+    _progressController?.dispose();
+    _progressController = null;
     super.onClose();
   }
 

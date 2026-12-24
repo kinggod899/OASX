@@ -46,9 +46,12 @@ class Args extends StatelessWidget {
       final effectiveScriptName = scriptName ?? selectedScript;
       final effectiveTaskName = taskName ?? selectedTask;
       
-      // 自动加载配置数据
+      // 自动加载配置数据(避免 build 阶段重复请求或失败死循环)
       if (controller.groupsName.value.isEmpty) {
-        controller.loadGroups(config: effectiveScriptName, task: effectiveTaskName);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          controller.ensureLoaded(
+              config: effectiveScriptName, task: effectiveTaskName);
+        });
       }
       
       return SingleChildScrollView(
@@ -199,6 +202,13 @@ class ArgumentView extends StatefulWidget {
 class _ArgumentViewState extends State<ArgumentView> {
   Timer? timer;
   bool landscape = true;
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    timer = null;
+    super.dispose();
+  }
 
   ArgumentModel get model {
     ArgsController controller = Get.find();

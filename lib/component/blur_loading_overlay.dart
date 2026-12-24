@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
 class BlurLoadingOverlay extends StatelessWidget {
@@ -18,18 +17,14 @@ class BlurLoadingOverlay extends StatelessWidget {
         child,
         if (loading)
           Positioned.fill(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: 1.5,
-                  sigmaY: 1.5,
-                ),
-                child: Container(
-                  color: Colors.transparent,
-                  child: const Center(
-                    child: CircularProgressIndicator(),
-                  ),
+            child: RepaintBoundary(
+              child: ColoredBox(
+                color: Theme.of(context)
+                    .colorScheme
+                    .surface
+                    .withValues(alpha: 0.6),
+                child: const Center(
+                  child: CircularProgressIndicator(),
                 ),
               ),
             ),

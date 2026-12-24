@@ -4,6 +4,8 @@ class ArgsController extends GetxController {
   final groups = Rx<List<GroupsModel>>([]);
   final groupsName = Rx<List<String>>([]);
   final groupsData = Rx<Map<String, GroupsModel>>({});
+  String? _lastRequestedKey;
+  bool _isLoading = false;
   static const String schedulerGroup = 'scheduler';
   static const String nextRunArg = 'next_run';
   static const String enableArg = 'enable';
@@ -25,26 +27,39 @@ class ArgsController extends GetxController {
     loadModel(jsonDecode(json));
   }
 
+  /// 仅在目标配置/任务尚未请求过且不在加载中时发起请求,避免 build() 死循环
+  Future<void> ensureLoaded({String config = "", String task = ""}) async {
+    final key = '$config::$task';
+    if (_isLoading || _lastRequestedKey == key) return;
+    await loadGroups(config: config, task: task);
+  }
+
   /// 加载groups数据
   Future<void> loadGroups({String config = "", String task = ""}) async {
-    // 清空缓存数据
-    groupsName.value = [];
-    groupsData.value = {};
-    List<String> groupsNameTemp = [];
+    _lastRequestedKey = '$config::$task';
+    _isLoading = true;
+    try {
+      // 清空缓存数据
+      groupsName.value = [];
+      groupsData.value = {};
+      List<String> groupsNameTemp = [];
 
-    var json = await ApiClient().getScriptTask(config, task);
-    // 更新groupsData
-    // 更新groupsName
-    for (var entry in json.entries) {
-      groupsNameTemp.add(entry.key);
-      List<ArgumentModel> arguments = [];
-      for (var argument in entry.value) {
-        arguments.add(ArgumentModel.fromJson(argument));
+      var json = await ApiClient().getScriptTask(config, task);
+      // 更新groupsData
+      // 更新groupsName
+      for (var entry in json.entries) {
+        groupsNameTemp.add(entry.key);
+        List<ArgumentModel> arguments = [];
+        for (var argument in entry.value) {
+          arguments.add(ArgumentModel.fromJson(argument));
+        }
+        groupsData.value[entry.key] =
+            GroupsModel(groupName: entry.key, members: arguments);
       }
-      groupsData.value[entry.key] =
-          GroupsModel(groupName: entry.key, members: arguments);
+      groupsName.value = groupsNameTemp;
+    } finally {
+      _isLoading = false;
     }
-    groupsName.value = groupsNameTemp;
   }
 
   Future<dynamic> getArgValue(

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:get/get.dart';
 import 'package:oasx/views/overview/overview_view.dart';
 
@@ -7,7 +8,7 @@ enum ScriptState {
   warning,
   updating,;
 
-  static ScriptState getState(dynamic value){
+  static ScriptState getState(dynamic value) {
     return switch (value) {
       0 => inactive,
       1 => running,
@@ -36,8 +37,14 @@ class ScriptModel {
     if (runningTask != null && this.runningTask.value != runningTask) {
       this.runningTask.value = runningTask;
     }
-    if (pendingTaskList != null) this.pendingTaskList.value = pendingTaskList;
-    if (waitingTaskList != null) this.waitingTaskList.value = waitingTaskList;
+    if (pendingTaskList != null &&
+        !listEquals(this.pendingTaskList, pendingTaskList)) {
+      this.pendingTaskList.assignAll(pendingTaskList);
+    }
+    if (waitingTaskList != null &&
+        !listEquals(this.waitingTaskList, waitingTaskList)) {
+      this.waitingTaskList.assignAll(waitingTaskList);
+    }
   }
 
   Map<String, dynamic> toJson() => {

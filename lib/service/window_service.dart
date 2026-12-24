@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -8,6 +8,7 @@ import 'package:get_storage/get_storage.dart';
 import 'package:oasx/model/const/storage_key.dart';
 import 'package:oasx/model/window_state.dart';
 import 'package:oasx/service/system_tray_service.dart';
+import 'package:oasx/utils/app_visibility.dart';
 import 'package:oasx/utils/platform_utils.dart';
 import 'package:oasx/utils/storage_utils.dart';
 import 'package:window_manager/window_manager.dart';
@@ -33,6 +34,7 @@ class WindowService extends GetxService with WindowListener {
       await initSystemTray();
       windowManager.waitUntilReadyToShow(buildWindowOptions(lastState),
           () async {
+        AppVisibility.setWindowVisible(true);
         await windowManager.show();
         await windowManager.focus();
       });
@@ -64,16 +66,23 @@ class WindowService extends GetxService with WindowListener {
   Future<WindowStateModel?> initWindowState() async {
     if (!enableWindowState.value) return null;
     final jsonStr = _storage.read(StorageKey.windowState.name);
-    if (jsonStr == null) return null;
-    WindowStateModel? lastState =
-        WindowStateModel.fromJson(json.decode(jsonStr) as Map<String, dynamic>);
-    await windowManager.setBounds(Rect.fromLTWH(
-      lastState.x,
-      lastState.y,
-      lastState.width,
-      lastState.height,
-    ));
-    return lastState;
+    if (jsonStr is! String || jsonStr.isEmpty) return null;
+    try {
+      final lastState = WindowStateModel.fromJson(
+          json.decode(jsonStr) as Map<String, dynamic>);
+      await windowManager.setBounds(Rect.fromLTWH(
+        lastState.x,
+        lastState.y,
+        lastState.width,
+        lastState.height,
+      ));
+      return lastState;
+    } catch (e) {
+      if (kDebugMode) {
+        printError(info: 'failed to restore window state: $e');
+      }
+      return null;
+    }
   }
 
   Future<void> _saveWindowState() async {
@@ -88,7 +97,9 @@ class WindowService extends GetxService with WindowListener {
     );
     await _storage.writeDurable(
         StorageKey.windowState.name, json.encode(state.toJson()));
-    printInfo(info: 'save window state:${state.toJson()}');
+    if (kDebugMode) {
+      printInfo(info: 'save window state:${state.toJson()}');
+    }
   }
 
   void _scheduleSave() {
@@ -108,8 +119,15 @@ class WindowService extends GetxService with WindowListener {
 
   @override
   void onWindowMove() => _scheduleSave();
+
   @override
   void onWindowResize() => _scheduleSave();
+
+  @override
+  void onWindowMinimize() => AppVisibility.setWindowVisible(false);
+
+  @override
+  void onWindowRestore() => AppVisibility.setWindowVisible(true);
 
   @override
   void onWindowClose() async {
@@ -119,6 +137,7 @@ class WindowService extends GetxService with WindowListener {
     if (!preventClose) return;
     // 托盘模式下关闭只是隐藏窗口,从托盘菜单退出时才真正关闭
     if (enableSystemTray.value && !_isExiting) {
+      AppVisibility.setWindowVisible(false);
       await windowManager.hide();
       return;
     }
@@ -150,6 +169,8 @@ class WindowService extends GetxService with WindowListener {
     enableSystemTray.value = newVal;
     _storage.writeDurable(StorageKey.enableSystemTray.name, newVal);
     // 开启托盘就阻止系统关闭事件,关闭托盘则允许系统关闭事件
-    windowManager.setPreventClose(newVal);
+    if (PlatformUtils.isDesktop) {
+      windowManager.setPreventClose(newVal);
+    }
   }
 }

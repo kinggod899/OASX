@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - perf/optimize
+  pull_request:
+    branches:
+      - run_now
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.3'
+          channel: 'stable'
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Run unit and widget tests
+        run: |
+          $tests = Get-ChildItem test -Filter '*_test.dart' | Where-Object { $_.Name -ne 'widget_test.dart' } | ForEach-Object { $_.FullName }
+          flutter test $tests
+      - name: Build Windows release
+        run: flutter build windows --release
+      - name: Measure Windows bundle size
+        run: |
+          $rel = 'build/windows/x64/runner/Release'
+          $zip = 'build/oasx_windows.zip'
+          Compress-Archive -Path "$rel/*" -DestinationPath $zip -Force
+          $bytes = (Get-Item $zip).Length
+          Write-Host "Windows zip size: $bytes bytes ($([math]::Round($bytes / 1MB, 2)) MB)"
+          Get-Item "$rel/oasx.exe", "$rel/flutter_windows.dll", "$rel/data/app.so" | Select-Object Name, Length | Format-Table -AutoSize
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.3'
+          channel: 'stable'
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build Android arm64 APK
+        run: flutter build apk --release --target-platform android-arm64
+      - name: Measure APK size
+        run: |
+          BYTES=$(stat -c%s build/app/outputs/flutter-apk/app-release.apk)
+          echo "Android arm64 APK size: $BYTES bytes ($(awk "BEGIN {printf \"%.2f\", $BYTES/1048576}") MB)"

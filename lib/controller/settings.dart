@@ -1,4 +1,4 @@
-import 'package:flutter/src/widgets/framework.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:oasx/api/api_client.dart';
@@ -36,10 +36,14 @@ class SettingsController extends GetxController {
   void updateTemporaryDirectory() {
     temporaryDirectory =
         storage.read(StorageKey.temporaryDirectory.name) ?? './';
-    printInfo(info: 'Old TemporaryDirectory : $temporaryDirectory');
+    if (kDebugMode) {
+      printInfo(info: 'Old TemporaryDirectory : $temporaryDirectory');
+    }
     getTemporaryDirectory().then((value) {
       temporaryDirectory = value.path;
-      printInfo(info: 'New TemporaryDirectory : $temporaryDirectory');
+      if (kDebugMode) {
+        printInfo(info: 'New TemporaryDirectory : $temporaryDirectory');
+      }
       storage.write(StorageKey.temporaryDirectory.name, temporaryDirectory);
     });
   }

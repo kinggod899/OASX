@@ -16,7 +16,6 @@ import 'package:oasx/service/theme_service.dart';
 import 'package:oasx/views/args/args_view.dart';
 
 import 'package:styled_widget/styled_widget.dart';
-import 'package:flutter_spinkit/flutter_spinkit.dart';
 
 import 'package:oasx/views/nav/view_nav.dart';
 import 'package:oasx/translation/i18n_content.dart';

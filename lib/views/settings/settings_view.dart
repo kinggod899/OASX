@@ -3,7 +3,6 @@ library settings;
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
 import 'package:oasx/config/global.dart';
 import 'package:oasx/controller/settings.dart';
@@ -37,17 +36,28 @@ class SettingsView extends StatelessWidget {
       appBar: buildPlatformAppBar(context),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          const cards = [
-            SystemSettingsCard(),
-            OasSettingsCard(),
-          ];
-          return MasonryGridView.count(
-            crossAxisCount: getCrossCnt(constraints),
-            mainAxisSpacing: spacing,
-            crossAxisSpacing: spacing,
-            itemCount: cards.length,
-            itemBuilder: (context, index) => cards[index],
-          ).paddingOnly(left: 8, right: 8, top: 8);
+          final crossCnt = getCrossCnt(constraints);
+          const sysCard = SystemSettingsCard();
+          const oasCard = OasSettingsCard();
+          return SingleChildScrollView(
+            padding: const EdgeInsets.only(left: 8, right: 8, top: 8, bottom: 8),
+            child: crossCnt >= 2
+                ? const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: sysCard),
+                      SizedBox(width: spacing),
+                      Expanded(child: oasCard),
+                    ],
+                  )
+                : const Column(
+                    children: [
+                      sysCard,
+                      SizedBox(height: spacing),
+                      oasCard,
+                    ],
+                  ),
+          );
         },
       ),
     );

@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'dart:async';
-
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:oasx/api/api_client.dart';
@@ -12,13 +12,13 @@ import 'package:oasx/service/websocket_service.dart';
 import 'package:oasx/utils/extension_utils.dart';
 import 'package:oasx/translation/i18n_content.dart';
 import 'package:oasx/views/overview/overview_view.dart';
-import 'package:oasx/utils/time_utils.dart';
 
 class ScriptService extends GetxService {
   final _storage = GetStorage();
   final wsService = Get.find<WebSocketService>();
   final scriptModelMap = <String, ScriptModel>{}.obs;
   final autoScriptList = <String>[].obs;
+  final Map<String, StreamSubscription<WsStatus>> _statusSubs = {};
 
   @override
   Future<void> onInit() async {
@@ -27,11 +27,15 @@ class ScriptService extends GetxService {
       await Future.wait(scriptList.map((name) => connectScript(name)));
       _applySavedOrder();
     }
-    autoScriptList.value =
-        ((jsonDecode(_storage.read(StorageKey.autoScriptList.name)) as List?) ??
-                [])
-            .map((e) => e.toString())
-            .toList();
+    final rawAuto = _storage.read(StorageKey.autoScriptList.name);
+    if (rawAuto is String && rawAuto.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawAuto);
+        if (decoded is List) {
+          autoScriptList.value = decoded.map((e) => e.toString()).toList();
+        }
+      } catch (_) {}
+    }
     super.onInit();
   }
 
@@ -69,6 +73,10 @@ class ScriptService extends GetxService {
 
   @override
   Future<void> onClose() async {
+    for (final sub in _statusSubs.values) {
+      await sub.cancel();
+    }
+    _statusSubs.clear();
     await Future.wait([
       ...scriptModelMap.keys.map((e) => Future.wait([
             stopScript(e),
@@ -80,15 +88,16 @@ class ScriptService extends GetxService {
     super.onClose();
   }
 
-  Future<void> connectScript(String name) async {
+  Future<void> connectScript(String name, {bool force = false}) async {
     if (!scriptModelMap.containsKey(name)) {
       addScriptModel(name);
     }
     wsService.removeAllListeners(name);
-    // 监听ws客户端状态, 脚本状态同步更新
+    // 监听ws客户端状态, 脚本状态同步更新(先取消旧订阅防止重复监听泄漏)
+    await _statusSubs.remove(name)?.cancel();
     final client = await wsService.connect(
-        name: name, listener: (mg) => wsListener(mg, name));
-    client.status.listen((wsStatus) =>
+        name: name, listener: (mg) => wsListener(mg, name), force: force);
+    _statusSubs[name] = client.status.listen((wsStatus) =>
         scriptModelMap[name]?.update(state: wsStatus.scriptState));
   }
 
@@ -101,35 +110,57 @@ class ScriptService extends GetxService {
 
   void wsListener(dynamic message, String name) {
     if (message is! String) {
-      printError(info: 'Websocket push data is not of type string and map');
-      return;
-    }
-    if (!message.startsWith('{') || !message.endsWith('}')) {
-      if (Get.isRegistered<OverviewController>(tag: name)) {
-        Get.find<OverviewController>(tag: name).addLog(message);
+      if (kDebugMode) {
+        printError(info: 'Websocket push data is not of type string and map');
       }
       return;
     }
-    Map<String, dynamic> data = jsonDecode(message);
-    if (data.containsKey('state')) {
-      scriptModelMap[name]!.update(state: ScriptState.getState(data['state']));
+    if (!message.startsWith('{') || !message.endsWith('}')) {
+      _appendLog(name, message);
       return;
     }
-    if (data.containsKey('schedule')) {
-      Map run = data['schedule']['running'];
-      List<dynamic> pending = data['schedule']['pending'];
-      List<dynamic> waiting = data['schedule']['waiting'];
-      TaskItemModel runningTask = run.isNotEmpty
+    Map<String, dynamic> data;
+    try {
+      final decoded = jsonDecode(message);
+      if (decoded is! Map<String, dynamic>) {
+        _appendLog(name, message);
+        return;
+      }
+      data = decoded;
+    } catch (_) {
+      _appendLog(name, message);
+      return;
+    }
+    final model = scriptModelMap[name];
+    if (model == null) return;
+    if (data.containsKey('state')) {
+      model.update(state: ScriptState.getState(data['state']));
+      return;
+    }
+    final schedule = data['schedule'];
+    if (schedule is Map) {
+      final run = schedule['running'] as Map? ?? const {};
+      final pending = schedule['pending'] as List? ?? const [];
+      final waiting = schedule['waiting'] as List? ?? const [];
+      final runningTask = run.isNotEmpty
           ? TaskItemModel(name, run['name'], run['next_run'])
           : TaskItemModel.empty();
-      final pendingList =
-          pending.map((e) => TaskItemModel(name, e['name'], e['next_run'])).toList();
-      final waitingList =
-          waiting.map((e) => TaskItemModel(name, e['name'], e['next_run'])).toList();
-      scriptModelMap[name]!.update(
+      final pendingList = pending
+          .map((e) => TaskItemModel(name, e['name'], e['next_run']))
+          .toList(growable: false);
+      final waitingList = waiting
+          .map((e) => TaskItemModel(name, e['name'], e['next_run']))
+          .toList(growable: false);
+      model.update(
           runningTask: runningTask,
           pendingTaskList: pendingList,
           waitingTaskList: waitingList);
+    }
+  }
+
+  void _appendLog(String name, String message) {
+    if (Get.isRegistered<OverviewController>(tag: name)) {
+      Get.find<OverviewController>(tag: name).addLog(message);
     }
   }
 
@@ -161,6 +192,7 @@ class ScriptService extends GetxService {
 
   void deleteScriptModel(String name) {
     if (!scriptModelMap.containsKey(name)) return;
+    _statusSubs.remove(name)?.cancel();
     scriptModelMap.remove(name);
     wsService.close(name);
     autoScriptList.removeWhere((e) => e == name);
@@ -175,7 +207,7 @@ class ScriptService extends GetxService {
         scriptModelMap[scriptName]!.state.value == ScriptState.running;
   }
 
-  // 自动启动脚本
+  // 自动启动脚本(事件驱动等待状态变化,替代 30ms 轮询)
   Future<void> autoRunScript() async {
     if (autoScriptList.isEmpty) return;
     final scriptList = List.of(autoScriptList);
@@ -184,24 +216,21 @@ class ScriptService extends GetxService {
     psController.show();
     // 最少启动4s用来等待模拟器等其他初始化
     const minDelay = Duration(seconds: 4);
+    const timeout = Duration(seconds: 6);
     final successScriptList = <String>[];
     for (final scriptName in scriptList) {
       bool success = false;
       if (isRunning(scriptName)) {
         success = true;
       } else {
+        psController.updateMessage(scriptName);
+        psController.updateProgress(0.0);
         startScript(scriptName);
-        double progress = 0.0;
-        final taskStartTime = DateTime.now();
-        success = await TimeoutUtils.runWithTimeout(
-          period: const Duration(milliseconds: 30),
-          timeout: const Duration(seconds: 6),
-          check: () => _checkStartSuccess(scriptName, taskStartTime, minDelay),
-          onTick: () {
-            if (progress + 0.005 >= 1) return;
-            psController.updateMessage(scriptName);
-            psController.updateProgress(progress += 0.005);
-          },
+        success = await _waitForScriptStart(
+          scriptName,
+          minDelay: minDelay,
+          timeout: timeout,
+          onProgress: psController.updateProgress,
         );
         psController.updateProgress(success ? 1 : 0);
       }
@@ -210,13 +239,51 @@ class ScriptService extends GetxService {
     psController.updateMessage('$successScriptList ${I18n.start_success.tr}');
   }
 
-  bool _checkStartSuccess(
-      String scriptName, DateTime taskStartTime, Duration minDelay) {
-    final isRun =
-        scriptModelMap[scriptName]!.state.value == ScriptState.running;
-    final elapsedSinceStart = DateTime.now().difference(taskStartTime);
-    final timeArrived = elapsedSinceStart >= minDelay;
-    return isRun && timeArrived;
+  Future<bool> _waitForScriptStart(
+    String scriptName, {
+    required Duration minDelay,
+    required Duration timeout,
+    required void Function(double progress) onProgress,
+  }) async {
+    final model = scriptModelMap[scriptName];
+    if (model == null) return false;
+
+    final completer = Completer<bool>();
+    bool delayElapsed = false;
+    StreamSubscription<ScriptState>? stateSub;
+    Timer? minDelayTimer;
+    Timer? timeoutTimer;
+    Timer? progressTimer;
+    final startTime = DateTime.now();
+
+    void finish(bool ok) {
+      if (completer.isCompleted) return;
+      stateSub?.cancel();
+      minDelayTimer?.cancel();
+      timeoutTimer?.cancel();
+      progressTimer?.cancel();
+      completer.complete(ok);
+    }
+
+    minDelayTimer = Timer(minDelay, () {
+      delayElapsed = true;
+      if (model.state.value == ScriptState.running) {
+        finish(true);
+      }
+    });
+    timeoutTimer = Timer(timeout, () => finish(false));
+    stateSub = model.state.listen((state) {
+      if (delayElapsed && state == ScriptState.running) {
+        finish(true);
+      }
+    });
+    progressTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      final elapsedMs = DateTime.now().difference(startTime).inMilliseconds;
+      final ratio = (elapsedMs / timeout.inMilliseconds).clamp(0.0, 0.99);
+      onProgress(ratio);
+    });
+
+    return completer.future;
   }
 
   void updateAutoScript(String script, bool? isSelected) {

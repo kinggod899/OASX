@@ -21,7 +21,7 @@ class DesktopAppbar extends StatelessWidget {
 
   Widget _title() {
     return <Widget>[
-      Image.asset("assets/images/Icon-app.png"),
+      Image.asset("assets/images/Icon-app.png", cacheWidth: 96, cacheHeight: 96),
       const Text("OASX"),
       const Text("free"),
     ].toRow();

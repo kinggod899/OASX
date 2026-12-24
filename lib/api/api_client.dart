@@ -1,12 +1,10 @@
-import 'dart:convert';
-
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_nb_net/flutter_net.dart';
 import 'package:get/get.dart';
 import 'package:dio_cache_interceptor/dio_cache_interceptor.dart';
 import 'package:dio_cache_interceptor_file_store/dio_cache_interceptor_file_store.dart';
 import 'package:oasx/api/api_interceptor.dart';
 
-import 'package:oasx/component/dio_http_cache/dio_http_cache.dart';
 import 'package:oasx/translation/i18n.dart';
 import 'package:oasx/translation/i18n_content.dart';
 import 'package:oasx/utils/check_version.dart';
@@ -52,22 +50,23 @@ class ApiClient {
   // 单例
   static final ApiClient _instance = ApiClient._internal();
   factory ApiClient() => _instance;
+  late final CacheOptions _cacheOptions;
+
   ApiClient._internal() {
+    _cacheOptions = CacheOptions(
+      store: FileCacheStore(Get.find<SettingsController>().temporaryDirectory),
+      policy: CachePolicy.request,
+      hitCacheOnErrorExcept: [401, 403],
+      maxStale: const Duration(days: 7),
+      priority: CachePriority.normal,
+      cipher: null,
+      keyBuilder: CacheOptions.defaultCacheKeyBuilder,
+      allowPostMethod: false,
+    );
     NetOptions.instance
         .setConnectTimeout(const Duration(seconds: 3))
         .enableLogger(false)
-        .addInterceptor(DioCacheInterceptor(
-            options: CacheOptions(
-          store:
-              FileCacheStore(Get.find<SettingsController>().temporaryDirectory),
-          policy: CachePolicy.request,
-          hitCacheOnErrorExcept: [401, 403],
-          maxStale: const Duration(days: 7),
-          priority: CachePriority.normal,
-          cipher: null,
-          keyBuilder: CacheOptions.defaultCacheKeyBuilder,
-          allowPostMethod: false,
-        )))
+        .addInterceptor(DioCacheInterceptor(options: _cacheOptions))
         .addInterceptor(ApiInterceptor())
         .create();
   }
@@ -95,7 +94,7 @@ class ApiClient {
         },
       );
     } catch (e) {
-      printError(info: '$e');
+      if (kDebugMode) printError(info: '$e');
       return ApiResult.failure(e.toString());
     }
   }
@@ -133,7 +132,9 @@ class ApiClient {
   Future<GithubVersionModel> getGithubVersion() async {
     final res = await request(() => get(
           updateUrlGithub,
-          options: buildCacheOptions(const Duration(days: 7)),
+          options: _cacheOptions
+              .copyWith(policy: CachePolicy.forceCache)
+              .toOptions(),
           decodeType: GithubVersionModel(),
         ));
     return res.isSuccess ? res.data : GithubVersionModel();
@@ -142,8 +143,9 @@ class ApiClient {
   Future<ReadmeGithubModel> getGithubReadme() async {
     final res = await request(() => get(
           readmeUrlGithub,
-          options: buildCacheOptions(const Duration(days: 7),
-              options: Options(extra: {"cache": true})),
+          options: _cacheOptions
+              .copyWith(policy: CachePolicy.forceCache)
+              .toOptions(),
           decodeType: ReadmeGithubModel(),
         ));
     return res.isSuccess ? res.data : ReadmeGithubModel();

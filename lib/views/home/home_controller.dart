@@ -18,7 +18,7 @@ class HomeController extends GetxController {
   final ScriptService _scriptService = Get.find<ScriptService>();
   final _storage = GetStorage();
   List<ScriptModel> get scriptModels =>
-      _scriptService.scriptModelMap.values.toList();
+      _scriptService.scriptModelMap.values.toList(growable: false);
 
   final RxList<String> selectedScripts = <String>[].obs;
   final RxBool isSelectionModeActive = false.obs;
@@ -263,10 +263,9 @@ class HomeController extends GetxController {
   Future<void> reconnect() async {
     if (isRefreshing.value) return;
     isRefreshing.value = true;
-    final wsService = Get.find<WebSocketService>();
     try {
       await Future.wait(_scriptService.scriptModelMap.keys
-          .map((name) => wsService.connect(name: name, force: true)));
+          .map((name) => _scriptService.connectScript(name, force: true)));
       Get.snackbar(I18n.tip.tr, I18n.refresh_done.tr,
           duration: const Duration(milliseconds: 1500));
     } catch (_) {

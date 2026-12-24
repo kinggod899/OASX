@@ -39,7 +39,6 @@ class LoginController extends GetxController {
     storage.write(StorageKey.username.name, data['username']);
     storage.write(StorageKey.password.name, data['password']);
     storage.write(StorageKey.address.name, data['address']);
-    printInfo(info: data.toString());
     await login(data['address']);
   }
 

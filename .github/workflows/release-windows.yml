@@ -72,17 +72,6 @@ jobs:
         - name: Build Flutter Windows app
           id: build
           run: flutter build windows
-        # 安装UPX
-        - name: Install UPX
-          run: |
-            choco install upx -y
-            echo "UPX version:"
-            upx --version
-        # 使用UPX优化体积（仅压缩exe，不压缩dll以避免0xc000007b错误）
-        - name: Compress exe with UPX
-          run: |
-            cd build/windows/x64/runner/Release
-            upx --best oasx.exe || true
         # 打包
         - name: Package Release zip
           run: |

@@ -16,7 +16,7 @@ class TaskItemModel {
   }
 
   bool isAllEmpty() {
-    return taskName.isEmpty && nextRun.isEmpty;
+    return taskName.value.isEmpty && nextRun.value.isEmpty;
   }
 
   @override
@@ -25,9 +25,9 @@ class TaskItemModel {
       other is TaskItemModel &&
           runtimeType == other.runtimeType &&
           scriptName == other.scriptName &&
-          taskName == other.taskName &&
-          nextRun == other.nextRun;
+          taskName.value == other.taskName.value &&
+          nextRun.value == other.nextRun.value;
 
   @override
-  int get hashCode => Object.hash(scriptName, taskName, nextRun);
+  int get hashCode => Object.hash(scriptName, taskName.value, nextRun.value);
 }

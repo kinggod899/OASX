@@ -16,14 +16,23 @@ class _SchedulerWidget extends StatelessWidget {
       <Widget>[
         Obx(() {
           return switch (controller.scriptModel.state.value) {
-            ScriptState.running => const SpinKitChasingDots(
-                color: Colors.green,
-                size: 22,
+            ScriptState.running => const RepaintBoundary(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: Colors.green,
+                  ),
+                ),
               ),
             ScriptState.inactive =>
               const Icon(Icons.donut_large, size: 26, color: Colors.grey),
-            ScriptState.warning =>
-              const SpinKitDoubleBounce(color: Colors.orange, size: 26),
+            ScriptState.warning => const Icon(
+                Icons.warning_amber_rounded,
+                size: 26,
+                color: Colors.orange,
+              ),
             ScriptState.updating => const Icon(Icons.browser_updated_rounded,
                 size: 26, color: Colors.blue),
           };

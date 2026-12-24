@@ -1,11 +1,113 @@
 import 'dart:math';
 
-import 'package:easy_rich_text/easy_rich_text.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:oasx/translation/i18n_content.dart';
 import 'package:styled_widget/styled_widget.dart';
 import 'log_mixin.dart';
+
+/// 单遍预编译正则高亮器,替代 EasyRichText 每次 build 重建 11 个正则的开销
+class _LogHighlighter {
+  _LogHighlighter._();
+
+  static final RegExp _tokenPattern = RegExp(
+    r'CRITICAL|WARNING|WARN|ERROR|INFO|\d{2}:\d{2}:\d{2}\.\d{3}|True|False|None|[{}\[\]()]|═{2,}|─{2,}',
+  );
+
+  static const int _maxCacheEntries = 1024;
+  static final Map<String, List<InlineSpan>> _spanCache = {};
+
+  static const TextStyle _infoStyle = TextStyle(
+    color: Color.fromARGB(255, 55, 109, 136),
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+  static const TextSpan _infoSuffix = TextSpan(
+    style: TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+    text: '   ',
+  );
+  static const TextStyle _warnStyle = TextStyle(
+    color: Colors.yellow,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+  static const TextStyle _errorStyle = TextStyle(
+    color: Colors.red,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+  static const TextSpan _errorSuffix = TextSpan(
+    style: TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+    text: '    ',
+  );
+  static const TextSpan _criticalSuffix = TextSpan(text: '   ');
+  static const TextStyle _timeStyle = TextStyle(
+    color: Colors.cyan,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+  static const TextStyle _bracketStyle = TextStyle(fontWeight: FontWeight.bold);
+  static const TextStyle _trueStyle = TextStyle(color: Colors.lightGreen);
+  static const TextStyle _falseStyle = TextStyle(color: Colors.red);
+  static const TextStyle _noneStyle = TextStyle(color: Colors.purple);
+  static const TextStyle _ruleStyle = TextStyle(color: Colors.lightGreen);
+
+  static List<InlineSpan> tokenize(String line) {
+    final cached = _spanCache[line];
+    if (cached != null) return cached;
+
+    final matches = _tokenPattern.allMatches(line);
+    final spans = <InlineSpan>[];
+    int lastEnd = 0;
+
+    for (final match in matches) {
+      if (match.start > lastEnd) {
+        spans.add(TextSpan(text: line.substring(lastEnd, match.start)));
+      }
+      final token = match.group(0)!;
+      switch (token) {
+        case 'INFO':
+          spans.add(const TextSpan(text: 'INFO', style: _infoStyle));
+          spans.add(_infoSuffix);
+        case 'WARNING':
+        case 'WARN':
+          spans.add(TextSpan(text: token, style: _warnStyle));
+        case 'ERROR':
+          spans.add(const TextSpan(text: 'ERROR', style: _errorStyle));
+          spans.add(_errorSuffix);
+        case 'CRITICAL':
+          spans.add(const TextSpan(text: 'CRITICAL', style: _errorStyle));
+          spans.add(_criticalSuffix);
+        case 'True':
+          spans.add(const TextSpan(text: 'True', style: _trueStyle));
+        case 'False':
+          spans.add(const TextSpan(text: 'False', style: _falseStyle));
+        case 'None':
+          spans.add(const TextSpan(text: 'None', style: _noneStyle));
+        default:
+          final firstUnit = token.codeUnitAt(0);
+          if (token.length == 1) {
+            spans.add(TextSpan(text: token, style: _bracketStyle));
+          } else if (firstUnit == 0x2550 || firstUnit == 0x2500) {
+            spans.add(TextSpan(text: token, style: _ruleStyle));
+          } else {
+            spans.add(TextSpan(text: token, style: _timeStyle));
+          }
+      }
+      lastEnd = match.end;
+    }
+
+    if (spans.isEmpty) {
+      spans.add(TextSpan(text: line));
+    } else if (lastEnd < line.length) {
+      spans.add(TextSpan(text: line.substring(lastEnd)));
+    }
+
+    if (_spanCache.length >= _maxCacheEntries) {
+      _spanCache.remove(_spanCache.keys.first);
+    }
+    _spanCache[line] = spans;
+    return spans;
+  }
+
+  static void clearCache() => _spanCache.clear();
+}
 
 class LogWidget extends StatefulWidget {
   final LogMixin controller;
@@ -33,6 +135,7 @@ class LogWidget extends StatefulWidget {
 
 class _LogWidgetState extends State<LogWidget> {
   ScrollController? _scrollController;
+  bool _scrollScheduled = false;
 
   @override
   void initState() {
@@ -88,6 +191,9 @@ class _LogWidgetState extends State<LogWidget> {
 
   @override
   void dispose() {
+    if (widget.controller.scrollLogs == _scrollLogs) {
+      widget.controller.scrollLogs = null;
+    }
     if (_scrollController != null && _scrollController!.hasClients) {
       widget.controller.saveScrollOffset(_scrollController!.offset);
     }
@@ -97,36 +203,43 @@ class _LogWidgetState extends State<LogWidget> {
   }
 
   void _scrollLogs({isJump = false, force = false, scrollOffset = -1}) {
-    if (_scrollController == null || !_scrollController!.hasClients) return;
+    if (!mounted || _scrollController == null || !_scrollController!.hasClients) {
+      return;
+    }
+    if (_scrollScheduled && !force) return;
+    _scrollScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController == null || !_scrollController!.hasClients) return;
+      _scrollScheduled = false;
+      if (!mounted ||
+          _scrollController == null ||
+          !_scrollController!.hasClients) {
+        return;
+      }
       // 强制滚动或自动滚动才允许滚动
       if (!force && !widget.controller.autoScroll.value) return;
-      final double targetPos = scrollOffset == -1
-          ? _scrollController!.position.maxScrollExtent
-          : scrollOffset;
-      if (isJump) {
+      final position = _scrollController!.position;
+      final double targetPos =
+          scrollOffset == -1 ? position.maxScrollExtent : scrollOffset;
+      final double currentPos = _scrollController!.offset;
+      final double distance = (targetPos - currentPos).abs();
+      // 持续流式日志小距离增量或已在滚动中时直接跳转,避免反复打断动画
+      if (isJump || (!force && (distance < 160 || position.isScrollingNotifier.value))) {
         _scrollController!.jumpTo(targetPos);
         return;
       }
-      final double currentPos = _scrollController!.offset;
-      final double distance = (targetPos - currentPos).abs();
-      // 使用非线性函数计算动画时间
-      // 1000px 约 300ms,10000px 约 1000ms
-      int animateMs = (sqrt(distance) * 10).toInt();
-      const int minAnimateMs = 100; // 最快速度
-      const int maxAnimateMs = 1000; // 最慢速度
-      // 限制范围
-      animateMs = animateMs.clamp(minAnimateMs, maxAnimateMs);
-      // 滚动
+      // 使用非线性函数计算动画时间: 1000px 约 300ms, 10000px 约 1000ms
+      final int animateMs = (sqrt(distance) * 10).toInt().clamp(100, 1000);
       _scrollController!
           .animateTo(targetPos,
               duration: Duration(milliseconds: animateMs),
               curve: Curves.easeOut)
           .whenComplete(() {
-        if (_scrollController == null || !_scrollController!.hasClients) return;
+        if (!mounted ||
+            _scrollController == null ||
+            !_scrollController!.hasClients) {
+          return;
+        }
         final latestExtent = _scrollController!.position.maxScrollExtent;
-        // 矫正滚动位置(最底部或自动滚动且最新位置不同,跳转到新的最底部)
         if ((scrollOffset == -1 || widget.controller.autoScroll.value) &&
             latestExtent > targetPos) {
           _scrollController!.jumpTo(latestExtent);
@@ -145,10 +258,8 @@ class _LogWidgetState extends State<LogWidget> {
 
     // 更新自动滚动状态
     if (isAtBottom && !widget.controller.autoScroll.value) {
-      // 用户滚动到底部，开启自动滚动
       widget.controller.autoScroll.value = true;
     } else if (!isAtBottom && widget.controller.autoScroll.value) {
-      // 用户向上滚动超过80像素，关闭自动滚动
       widget.controller.autoScroll.value = false;
     }
   }
@@ -241,7 +352,10 @@ class TopLogPanel extends StatelessWidget {
   Widget _deleteButton() {
     return IconButton(
       icon: const Icon(Icons.delete_outlined, size: 20),
-      onPressed: () => controller.clearLog(),
+      onPressed: () {
+        _LogHighlighter.clearCache();
+        controller.clearLog();
+      },
     );
   }
 
@@ -278,10 +392,14 @@ class LogContent extends StatefulWidget {
 class _LogContentState extends State<LogContent> {
   final ScrollController _horizontalController = ScrollController();
 
-  /// 缓存不换行模式下的内容宽度,避免每次刷新都重新测量
+  /// 增量缓存不换行模式下的最长行与渲染宽度,避免每次刷新全量遍历所有行
   String? _widestLine;
+  int _widestLen = -1;
+  int _lastLength = 0;
+  String? _lastFirstLine;
   double _measuredWidth = 0;
   TextStyle? _measuredStyle;
+  TextScaler? _measuredTextScaler;
 
   @override
   void dispose() {
@@ -289,43 +407,79 @@ class _LogContentState extends State<LogContent> {
     super.dispose();
   }
 
-  /// 中日韩字符按两个字符宽度估算,用于快速挑出最长的一行
+  /// 零分配估算视觉宽度:非 ASCII 符号/中日韩字符按 2 列计算
   int _visualLength(String text) {
     int len = 0;
-    for (final rune in text.runes) {
-      len += rune > 0x2000 ? 2 : 1;
+    final n = text.length;
+    for (int i = 0; i < n; i++) {
+      len += text.codeUnitAt(i) > 0x2000 ? 2 : 1;
     }
     return len;
   }
 
-  /// 不换行时的内容宽度:取最长一行的实际渲染宽度
-  double _contentWidth(List<String> logs, TextStyle style, double viewportWidth) {
-    String widest = '';
-    int widestLen = -1;
-    for (final line in logs) {
-      final len = _visualLength(line);
-      if (len > widestLen) {
-        widestLen = len;
-        widest = line;
+  /// 不换行时的内容宽度:优先增量扫描新增行,仅在最长行/样式/缩放变化时重测 TextPainter
+  double _contentWidth(
+    List<String> logs,
+    TextStyle style,
+    TextScaler textScaler,
+    double viewportWidth,
+  ) {
+    final len = logs.length;
+    if (len == 0) {
+      _widestLine = '';
+      _widestLen = 0;
+      _lastLength = 0;
+      _lastFirstLine = null;
+      _measuredWidth = 0;
+      return viewportWidth;
+    }
+
+    final firstLine = logs[0];
+    final canIncrement =
+        _lastLength > 0 && len >= _lastLength && firstLine == _lastFirstLine;
+    final startIndex = canIncrement ? _lastLength : 0;
+    if (!canIncrement) {
+      _widestLine = '';
+      _widestLen = -1;
+    }
+
+    for (int i = startIndex; i < len; i++) {
+      final line = logs[i];
+      final vLen = _visualLength(line);
+      if (vLen > _widestLen) {
+        _widestLen = vLen;
+        _widestLine = line;
       }
     }
-    if (widest != _widestLine || style != _measuredStyle) {
+    _lastLength = len;
+    _lastFirstLine = firstLine;
+
+    final widest = _widestLine ?? '';
+    if (_measuredStyle != style ||
+        _measuredTextScaler != textScaler ||
+        _measuredWidth == 0 ||
+        widest != _lastMeasuredLine) {
       final painter = TextPainter(
         text: TextSpan(text: widest, style: style),
         maxLines: 1,
         textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.of(context).textScaler,
+        textScaler: textScaler,
       )..layout();
-      _widestLine = widest;
+      _lastMeasuredLine = widest;
       _measuredStyle = style;
+      _measuredTextScaler = textScaler;
       // 富文本会给日志等级追加空格,留一点余量
       _measuredWidth = painter.width + 48;
+      painter.dispose();
     }
     return max(_measuredWidth, viewportWidth);
   }
 
+  String? _lastMeasuredLine;
+
   @override
   Widget build(BuildContext context) {
+    final textScaler = MediaQuery.textScalerOf(context);
     return Card(
       margin: const EdgeInsets.fromLTRB(0, 0, 0, 10),
       child: NotificationListener<UserScrollNotification>(
@@ -345,17 +499,21 @@ class _LogContentState extends State<LogContent> {
             final list = ListView.builder(
               controller: widget.scrollController,
               itemCount: logs.length,
-              itemBuilder: (context, index) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 1),
-                child: EasyRichText(
-                  logs[index],
-                  patternList: _buildPatterns(),
-                  softWrap: wrap,
-                  maxLines: wrap ? null : 1,
-                  overflow: wrap ? TextOverflow.clip : TextOverflow.visible,
-                  defaultStyle: style,
-                ),
-              ),
+              itemBuilder: (context, index) {
+                final line = logs[index];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 1),
+                  child: Text.rich(
+                    TextSpan(
+                      style: style,
+                      children: _LogHighlighter.tokenize(line),
+                    ),
+                    softWrap: wrap,
+                    maxLines: wrap ? null : 1,
+                    overflow: wrap ? TextOverflow.clip : TextOverflow.visible,
+                  ),
+                );
+              },
             );
             if (wrap) return list.paddingAll(10);
             // 不换行:横向滚动查看超长日志
@@ -368,7 +526,12 @@ class _LogContentState extends State<LogContent> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.only(bottom: 8),
                   child: SizedBox(
-                    width: _contentWidth(logs, style, constraints.maxWidth - 20),
+                    width: _contentWidth(
+                      logs,
+                      style,
+                      textScaler,
+                      constraints.maxWidth - 20,
+                    ),
                     child: list,
                   ).paddingAll(10),
                 ),
@@ -380,78 +543,8 @@ class _LogContentState extends State<LogContent> {
     ).constrained(width: double.infinity, height: double.infinity);
   }
 
-  List<EasyRichTextPattern> _buildPatterns() {
-    return [
-      const EasyRichTextPattern(
-        targetString: 'INFO',
-        style: TextStyle(
-          color: Color.fromARGB(255, 55, 109, 136),
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-        suffixInlineSpan: TextSpan(
-          style: TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
-          text: '   ',
-        ),
-      ),
-      const EasyRichTextPattern(
-        targetString: 'WARNING',
-        style: TextStyle(
-          color: Colors.yellow,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      ),
-      const EasyRichTextPattern(
-        targetString: 'WARN',
-        style: TextStyle(
-          color: Colors.yellow,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      ),
-      const EasyRichTextPattern(
-        targetString: 'ERROR',
-        style: TextStyle(
-          color: Colors.red,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-        suffixInlineSpan: TextSpan(
-          style: TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
-          text: '    ',
-        ),
-      ),
-      const EasyRichTextPattern(
-        targetString: 'CRITICAL',
-        style: TextStyle(
-          color: Colors.red,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-        suffixInlineSpan: TextSpan(text: '   '),
-      ),
-      const EasyRichTextPattern(
-        targetString: r'(\d{2}:\d{2}:\d{2}\.\d{3})',
-        style: TextStyle(
-          color: Colors.cyan,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      ),
-      const EasyRichTextPattern(
-        targetString: r'[\{\[\(\)\]\}]',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      const EasyRichTextPattern(
-          targetString: 'True', style: TextStyle(color: Colors.lightGreen)),
-      const EasyRichTextPattern(
-          targetString: 'False', style: TextStyle(color: Colors.red)),
-      const EasyRichTextPattern(
-          targetString: 'None', style: TextStyle(color: Colors.purple)),
-      const EasyRichTextPattern(
-        targetString: r'(══*══)|(──*──)',
-        style: TextStyle(color: Colors.lightGreen),
-      )
-    ];
-  }
-
   TextStyle _selectStyle(BuildContext context) {
-    return context.mediaQuery.orientation == Orientation.portrait
+    return MediaQuery.orientationOf(context) == Orientation.portrait
         ? Theme.of(context).textTheme.bodySmall!
         : Theme.of(context).textTheme.titleSmall!;
   }

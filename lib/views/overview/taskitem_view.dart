@@ -140,11 +140,12 @@ class TaskItemView extends StatelessWidget {
             double maxWidth = min(750, Get.width * 0.9);
             double maxHeight = Get.height * 0.7;
             final argsController = Get.find<ArgsController>();
+            final loadFuture = argsController.loadGroups(
+                config: model.scriptName, task: model.taskName.value);
             Get.defaultDialog(
                 title: '${model.taskName.value.tr}${I18n.setting.tr}',
                 content: FutureBuilder<void>(
-                    future: argsController.loadGroups(
-                        config: model.scriptName, task: model.taskName.value),
+                    future: loadFuture,
                     builder: (context, snapshot) {
                       if (snapshot.connectionState ==
                           ConnectionState.waiting) {

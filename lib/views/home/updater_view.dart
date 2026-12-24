@@ -8,13 +8,26 @@ import 'package:oasx/config/global.dart';
 
 import 'package:oasx/translation/i18n_content.dart';
 
-class UpdaterView extends StatelessWidget {
+class UpdaterView extends StatefulWidget {
   const UpdaterView({Key? key}) : super(key: key);
+
+  @override
+  State<UpdaterView> createState() => _UpdaterViewState();
+}
+
+class _UpdaterViewState extends State<UpdaterView> {
+  late final Future<UpdateInfoModel> _updateFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateFuture = ApiClient().getUpdateInfo();
+  }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<UpdateInfoModel>(
-        future: ApiClient().getUpdateInfo(),
+        future: _updateFuture,
         builder:
             (BuildContext context, AsyncSnapshot<UpdateInfoModel> snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {

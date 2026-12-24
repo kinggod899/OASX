@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:oasx/model/script_model.dart';
 import 'package:oasx/translation/i18n_content.dart';
+import 'package:oasx/utils/app_visibility.dart';
 import 'package:oasx/utils/platform_utils.dart';
 import 'package:oasx/views/home/home_controller.dart';
 import 'package:oasx/views/nav/view_nav.dart';
@@ -64,26 +65,26 @@ class HomeView extends GetView<HomeController> {
               ? _buildMultiSelectAppBar(context)
               : null,
           floatingActionButton: _buildFloatingActionButtons(context),
-          body: Obx(() {
-            final topArea = SizedBox(
-              height: controller.topMargin.value,
-              width: double.infinity,
-            );
-            return Column(
-              children: [
-                // 桌面端：顶部空白区域可拖动窗口
-                PlatformUtils.isDesktop
+          body: Column(
+            children: [
+              // 桌面端：顶部空白区域可拖动窗口
+              Obx(() {
+                final topArea = SizedBox(
+                  height: controller.topMargin.value,
+                  width: double.infinity,
+                );
+                return PlatformUtils.isDesktop
                     ? DragToMoveArea(child: topArea)
-                    : topArea,
-                Expanded(
-                  child:
-                      controller.displayMode.value == HomeDisplayMode.list
-                          ? _buildListView(context)
-                          : _buildGridView(context),
-                ),
-              ],
-            );
-          }),
+                    : topArea;
+              }),
+              Expanded(
+                child: Obx(() =>
+                    controller.displayMode.value == HomeDisplayMode.list
+                        ? _buildListView(context)
+                        : _buildGridView(context)),
+              ),
+            ],
+          ),
         ));
   }
 
@@ -186,7 +187,6 @@ class HomeView extends GetView<HomeController> {
         Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 16);
     final subtitleStyle =
         Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 13);
-    final isSelected = controller.selectedScripts.contains(scriptModel.name);
 
     return GestureDetector(
       onTap: () => _onCardTap(scriptModel),
@@ -200,11 +200,13 @@ class HomeView extends GetView<HomeController> {
           controller.toggleSelection(scriptModel.name);
         }
       },
-      child: Obx(
-        () => Card(
+      child: Obx(() {
+        final isSelected =
+            controller.selectedScripts.contains(scriptModel.name);
+        return Card(
           elevation: isSelected ? 8.0 : 1.0,
           color: isSelected
-              ? Theme.of(context).colorScheme.primary.withOpacity(0.2)
+              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
               : null,
           clipBehavior: Clip.antiAlias,
           margin: EdgeInsets.zero,
@@ -253,11 +255,11 @@ class HomeView extends GetView<HomeController> {
                   ],
                 ),
               ),
-              _buildStatusLine(scriptModel),
+              RepaintBoundary(child: _buildStatusLine(scriptModel)),
             ],
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 
@@ -551,7 +553,6 @@ class HomeView extends GetView<HomeController> {
         Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 18);
     final subtitleStyle =
         Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 14);
-    final isSelected = controller.selectedScripts.contains(scriptModel.name);
 
     return GestureDetector(
       onTap: () => _onCardTap(scriptModel),
@@ -565,11 +566,13 @@ class HomeView extends GetView<HomeController> {
           controller.toggleSelection(scriptModel.name);
         }
       },
-      child: Obx(
-        () => Card(
+      child: Obx(() {
+        final isSelected =
+            controller.selectedScripts.contains(scriptModel.name);
+        return Card(
           elevation: isDragging || isSelected ? 8.0 : 1.0,
           color: isSelected
-              ? Theme.of(context).colorScheme.primary.withOpacity(0.2)
+              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)
               : null,
           clipBehavior: Clip.antiAlias,
           child: Stack(
@@ -639,7 +642,7 @@ class HomeView extends GetView<HomeController> {
                       ),
                     ),
                   ),
-                  _buildStatusLine(scriptModel),
+                  RepaintBoundary(child: _buildStatusLine(scriptModel)),
                 ],
               ),
               if (isSelected)
@@ -651,8 +654,8 @@ class HomeView extends GetView<HomeController> {
                 ),
             ],
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 
@@ -707,6 +710,52 @@ class HomeView extends GetView<HomeController> {
   }
 }
 
+/// 共享 1 秒时钟:所有等待卡片共用单个 Timer,且在窗口隐藏/最小化时自动停表
+class _CountdownClock {
+  _CountdownClock._();
+
+  static final Set<VoidCallback> _listeners = {};
+  static Timer? _timer;
+  static bool _visibilityHooked = false;
+
+  static void addListener(VoidCallback listener) {
+    if (!_visibilityHooked) {
+      AppVisibility.visible.addListener(_onVisibilityChanged);
+      _visibilityHooked = true;
+    }
+    _listeners.add(listener);
+    _syncTimer();
+  }
+
+  static void removeListener(VoidCallback listener) {
+    _listeners.remove(listener);
+    _syncTimer();
+  }
+
+  static void _onVisibilityChanged() {
+    _syncTimer();
+    if (AppVisibility.visible.value && _listeners.isNotEmpty) {
+      _tick();
+    }
+  }
+
+  static void _syncTimer() {
+    final shouldRun = _listeners.isNotEmpty && AppVisibility.visible.value;
+    if (shouldRun && _timer == null) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    } else if (!shouldRun && _timer != null) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  static void _tick() {
+    for (final listener in List<VoidCallback>.of(_listeners)) {
+      listener();
+    }
+  }
+}
+
 class _CountdownTimer extends StatefulWidget {
   final String targetTime;
   final TextStyle? style;
@@ -717,42 +766,49 @@ class _CountdownTimer extends StatefulWidget {
 }
 
 class _CountdownTimerState extends State<_CountdownTimer> {
-  Timer? _timer;
+  DateTime? _target;
   Duration _remaining = Duration.zero;
 
   @override
   void initState() {
     super.initState();
-    _updateRemaining();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      _updateRemaining();
-    });
+    _parseTarget();
+    _updateRemaining(notify: false);
+    _CountdownClock.addListener(_onTick);
   }
 
   @override
   void didUpdateWidget(covariant _CountdownTimer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.targetTime != oldWidget.targetTime) {
-      _updateRemaining();
+      _parseTarget();
+      _updateRemaining(notify: false);
     }
   }
 
-  void _updateRemaining() {
-    try {
-      final target = DateTime.parse(widget.targetTime.trim());
-      final now = DateTime.now();
+  void _parseTarget() {
+    _target = DateTime.tryParse(widget.targetTime.trim());
+  }
 
-      setState(() {
-        _remaining = target.difference(now);
-      });
-    } catch (e) {
-      setState(() => _remaining = Duration.zero);
+  void _onTick() {
+    if (!mounted) return;
+    _updateRemaining(notify: true);
+  }
+
+  void _updateRemaining({required bool notify}) {
+    final next = _target == null
+        ? Duration.zero
+        : _target!.difference(DateTime.now());
+    if (notify) {
+      setState(() => _remaining = next);
+    } else {
+      _remaining = next;
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _CountdownClock.removeListener(_onTick);
     super.dispose();
   }
 
@@ -774,10 +830,12 @@ class _CountdownTimerState extends State<_CountdownTimer> {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      _formatDuration(_remaining),
-      style: widget.style,
-      overflow: TextOverflow.ellipsis,
+    return RepaintBoundary(
+      child: Text(
+        _formatDuration(_remaining),
+        style: widget.style,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 }

@@ -86,7 +86,7 @@ class ServerController extends GetxController with LogMixin {
   String get pathPythonLib => '${rootPathServer.value}\\toolkit\\Lib\\site-packages';
   Map<String, String> get pathPATH => {
         'PATH':
-            '${rootPathServer.value},$pathGit,$pathPython,$pathAdb,$pathScripts',
+            '${rootPathServer.value};$pathGit;$pathPython;$pathAdb;$pathScripts',
         'PYTHONPATH': '$pathPython;$pathPythonLib'
       };
   Shell get getShell => Shell(

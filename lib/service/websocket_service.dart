@@ -1,10 +1,19 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:oasx/api/api_client.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 typedef MessageListener = void Function(dynamic message);
+
+void _logInfo(String message) {
+  if (kDebugMode) printInfo(info: message);
+}
+
+void _logError(String message) {
+  if (kDebugMode) printError(info: message);
+}
 
 class WebSocketService extends GetxService {
   final Map<String, WebSocketClient> _clients = {};
@@ -20,16 +29,32 @@ class WebSocketService extends GetxService {
       String? url,
       MessageListener? listener,
       bool force = false}) async {
-    if (_clients.containsKey(name) &&
-        _clients[name]!.status.value == WsStatus.connected) {
-      return _clients[name]!._addListener(listener);
+    final existing = _clients[name];
+    if (!force &&
+        existing != null &&
+        existing.status.value == WsStatus.connected) {
+      return existing._addListener(listener);
+    }
+
+    // force 重连或旧连接未正常关闭时,先清理旧实例并保留现有监听器
+    List<MessageListener> preservedListeners = const [];
+    if (existing != null) {
+      if (listener == null) {
+        preservedListeners = existing._listeners;
+      }
+      await existing._close(WebSocketStatus.normalClosure, "reconnect");
+      _clients.remove(name);
     }
 
     url ??= 'ws://${ApiClient().address}/ws/$name';
     final client = WebSocketClient(
       name: name,
       url: url,
-    )._addListener(listener);
+    );
+    for (final prev in preservedListeners) {
+      client._addListener(prev);
+    }
+    client._addListener(listener);
     _clients[name] = client;
     await client._connect();
     return client;
@@ -41,7 +66,7 @@ class WebSocketService extends GetxService {
     if (client != null) {
       client.send(message);
     } else {
-      printInfo(info: "ws[$name] want to send, but not connected");
+      _logInfo("ws[$name] want to send, but not connected");
     }
   }
 
@@ -55,7 +80,7 @@ class WebSocketService extends GetxService {
       await client._close(code, reason, reconnect: reconnect);
       _clients.remove(name);
     }
-    printInfo(info: "ws[$name] closed");
+    _logInfo("ws[$name] closed");
   }
 
   Future<void> closeAll() async {
@@ -63,15 +88,15 @@ class WebSocketService extends GetxService {
       await client._close(WebSocketStatus.normalClosure, "global close");
     }
     _clients.clear();
-    printInfo(info: "ws all closed");
+    _logInfo("ws all closed");
   }
 
   void removeAllListeners(String name) {
     final client = _clients[name];
     if (client != null) {
-      client._listeners.clear();
+      client._clearListeners();
     }
-    printInfo(info: "ws[$name] listeners removed");
+    _logInfo("ws[$name] listeners removed");
   }
 }
 
@@ -97,7 +122,11 @@ class WebSocketClient {
   final String url;
 
   WebSocketChannel? _channel;
-  final List<MessageListener> _listeners = [];
+  StreamSubscription<dynamic>? _streamSub;
+  Timer? _reconnectTimer;
+
+  // 写时复制列表:广播消息时零内存分配
+  List<MessageListener> _listeners = const [];
   bool _shouldReconnect = true;
   int _reconnectCount = 0;
   static const int maxReconnect = 3;
@@ -114,12 +143,12 @@ class WebSocketClient {
       try {
         _channel?.sink.add(data);
       } catch (e) {
-        printError(info: e.toString());
+        _logError(e.toString());
         status.value = WsStatus.error;
         await _reconnect();
       }
     } else {
-      printInfo(info: "[$name] cannot send, status=${status.value}");
+      _logInfo("[$name] cannot send, status=${status.value}");
       await _reconnect();
     }
   }
@@ -143,11 +172,13 @@ class WebSocketClient {
     Duration timeout = const Duration(seconds: 5),
   }) async {
     final completer = Completer<T?>();
+    Timer? timeoutTimer;
 
     late MessageListener tmpListener;
     tmpListener = (msg) async {
       try {
         if (await check(msg) && !completer.isCompleted) {
+          timeoutTimer?.cancel();
           if (onResult != null) {
             completer.complete(onResult(msg));
           } else {
@@ -163,8 +194,8 @@ class WebSocketClient {
     _addListener(tmpListener);
     send(data);
 
-    // 超时处理
-    Future.delayed(timeout, () {
+    // 可取消超时定时器,避免提前返回后仍挂在事件循环
+    timeoutTimer = Timer(timeout, () {
       if (!completer.isCompleted) {
         completer.complete(null);
         _removeListener(tmpListener);
@@ -176,46 +207,57 @@ class WebSocketClient {
 
   /// process url and connect websocket
   Future<void> _connect() async {
+    if (!_shouldReconnect) return;
     try {
+      await _streamSub?.cancel();
+      _streamSub = null;
       status.value = WsStatus.connecting;
       var address = url;
       if (address.contains('http://')) {
         address = address.replaceAll('http://', '');
       }
-      printInfo(info: "ws[$name] connecting to $address");
-      _channel = WebSocketChannel.connect(Uri.parse(address));
-      await _channel!.ready;
+      _logInfo("ws[$name] connecting to $address");
+      final channel = WebSocketChannel.connect(Uri.parse(address));
+      _channel = channel;
+      await channel.ready;
+      if (!_shouldReconnect || !identical(_channel, channel)) {
+        await channel.sink.close(WebSocketStatus.normalClosure, 'superseded');
+        return;
+      }
+      _reconnectCount = 0;
       status.value = WsStatus.connected;
-      printInfo(info: "ws[$name] connected!");
+      _logInfo("ws[$name] connected!");
 
       // 接收数据通道监听
-      _channel!.stream.listen(
+      _streamSub = channel.stream.listen(
         (msg) {
-          for (final listener in List.from(_listeners)) {
-            listener(msg);
+          final listeners = _listeners;
+          for (int i = 0; i < listeners.length; i++) {
+            listeners[i](msg);
           }
         },
         onDone: _reconnect,
         onError: (e) async {
-          printError(info: "ws[$name] error: $e");
+          _logError("ws[$name] error: $e");
           status.value = WsStatus.error;
           await _reconnect();
         },
       );
       // 发送数据通道监听
-      _channel!.sink.done.then((_) async {
-        printInfo(info: "ws[$name] sink closed");
+      channel.sink.done.then((_) async {
+        if (!identical(_channel, channel)) return;
+        _logInfo("ws[$name] sink closed");
         if (status.value != WsStatus.closed) {
           status.value = WsStatus.closed;
           await _reconnect();
         }
       });
     } on SocketException catch (e) {
-      printError(info: "ws[$name] SocketException: $e");
+      _logError("ws[$name] SocketException: $e");
       status.value = WsStatus.error;
       await _reconnect();
     } on Exception catch (e) {
-      printError(info: "ws[$name] Exception: $e");
+      _logError("ws[$name] Exception: $e");
       status.value = WsStatus.error;
       await _reconnect();
     }
@@ -223,35 +265,46 @@ class WebSocketClient {
 
   WebSocketClient _addListener(MessageListener? listener) {
     if (listener != null && !_listeners.contains(listener)) {
-      _listeners.add(listener);
-      printInfo(info: "ws[$name] listener added");
+      _listeners = [..._listeners, listener];
+      _logInfo("ws[$name] listener added");
     }
     return this;
   }
 
   void _removeListener(MessageListener listener) {
-    _listeners.remove(listener);
-    printInfo(info: "ws[$name] listener removed");
+    if (!_listeners.contains(listener)) return;
+    _listeners = _listeners.where((l) => !identical(l, listener)).toList(growable: false);
+    _logInfo("ws[$name] listener removed");
+  }
+
+  void _clearListeners() {
+    _listeners = const [];
   }
 
   /// close websocket and clear message listeners
   /// reconnect(optional): default false to stop reconnect websocket
   Future<void> _close(int code, String reason, {bool reconnect = false}) async {
     _shouldReconnect = reconnect;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    await _streamSub?.cancel();
+    _streamSub = null;
+    final channel = _channel;
+    _channel = null;
     try {
-      await _channel?.sink.close(code, reason);
+      await channel?.sink.close(code, reason);
     } catch (e) {
-      printError(info: e.toString());
+      _logError(e.toString());
     }
     status.value = WsStatus.closed;
-    _listeners.clear();
-    printInfo(info: "ws[$name] closed: $reason");
+    _clearListeners();
+    _logInfo("ws[$name] closed: $reason");
   }
 
   /// reconnect webSocket when should reconnect. interval 2s
   Future<void> _reconnect() async {
     if (!_shouldReconnect) {
-      printInfo(info: "ws[$name] not should reconnect");
+      _logInfo("ws[$name] not should reconnect");
       status.value = WsStatus.closed;
       return;
     }
@@ -262,24 +315,30 @@ class WebSocketClient {
     }
     _reconnectCount++;
     if (_reconnectCount > maxReconnect) {
-      printError(
-          info: "ws[$name] reconnect failed more than $maxReconnect times");
+      _logError("ws[$name] reconnect failed more than $maxReconnect times");
       if (status.value != WsStatus.closed) {
-        printError(info: 'ws[$name] try close and reconnect');
+        _logError('ws[$name] try close and reconnect');
         await _close(
-                WebSocketStatus.normalClosure, 'client try connect, but failed')
+                WebSocketStatus.normalClosure, 'client try connect, but failed',
+                reconnect: true)
             .timeout(const Duration(seconds: 2), onTimeout: () => false);
       }
       status.value = WsStatus.closed;
       if (_reconnectCount > maxReconnect + maxReconnectAfterClosed) {
         _reconnectCount = 0;
-        printError(info: 'ws[$name] try reconnect after closed failed, finish');
+        _logError('ws[$name] try reconnect after closed failed, finish');
         return;
       }
     }
-    printInfo(info: "ws[$name] reconnecting... ($_reconnectCount)");
+    _logInfo("ws[$name] reconnecting... ($_reconnectCount)");
     status.value = WsStatus.reconnecting;
-    Future.delayed(
-        Duration(seconds: _reconnectCount <= 1 ? 0 : 2), () => _connect());
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(
+      Duration(seconds: _reconnectCount <= 1 ? 0 : 2),
+      () {
+        _reconnectTimer = null;
+        _connect();
+      },
+    );
   }
 }

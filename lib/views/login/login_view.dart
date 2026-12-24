@@ -10,7 +10,6 @@ import 'package:oasx/service/script_service.dart';
 import 'package:oasx/translation/i18n_content.dart';
 import 'package:oasx/views/server/server_view.dart';
 import 'package:styled_widget/styled_widget.dart';
-import 'package:flutter_form_builder/flutter_form_builder.dart';
 
 import 'package:oasx/api/api_client.dart';
 import 'package:oasx/views/layout/appbar.dart';
@@ -19,40 +18,69 @@ import 'package:oasx/utils/platform_utils.dart';
 part './login_binding.dart';
 part '../../controller/login/login_controller.dart';
 
-class LoginView extends StatelessWidget {
-  LoginView({Key? key}) : super(key: key);
-  final _formKey = GlobalKey<FormBuilderState>();
+class LoginView extends StatefulWidget {
+  const LoginView({Key? key}) : super(key: key);
+
+  @override
+  State<LoginView> createState() => _LoginViewState();
+}
+
+class _LoginViewState extends State<LoginView> {
+  final _formKey = GlobalKey<FormState>();
+  late final LoginController _loginController;
+  late final TextEditingController _addressController;
+  late final TextEditingController _usernameController;
+  late final TextEditingController _passwordController;
+
+  @override
+  void initState() {
+    super.initState();
+    _loginController = Get.find<LoginController>();
+    _addressController =
+        TextEditingController(text: _loginController.address.value);
+    _usernameController =
+        TextEditingController(text: _loginController.username.value);
+    _passwordController =
+        TextEditingController(text: _loginController.password.value);
+  }
+
+  @override
+  void dispose() {
+    _addressController.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: buildPlatformAppBar(context),
       floatingActionButton: PlatformUtils.isWindows ? _serverButton() : null,
-      // floatingActionButtonLocation: FloatingActionButtonLocation.centerTop,
       body: _login(context),
     );
   }
 
   Widget _login(BuildContext context) {
-    List<double> maxWidthHigh = switch (Theme.of(context).platform) {
+    final List<double> maxWidthHigh = switch (Theme.of(context).platform) {
       TargetPlatform.windows => [400, 500],
       TargetPlatform.linux => [400, 500],
       TargetPlatform.macOS => [400, 500],
       _ => [],
     };
-    return FormBuilder(
+    return Form(
       key: _formKey,
-      child: <Widget>[_admin(context), _address(), _username(), _password(), _signin()]
-          .toColumn(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: MainAxisAlignment.center),
+      child: <Widget>[
+        _admin(context),
+        _address(),
+        _username(),
+        _password(),
+        _signin(),
+      ].toColumn(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisAlignment: MainAxisAlignment.center),
     )
         .padding(vertical: 10)
-        // .card(
-        //     elevation: 10,
-        //     shape: RoundedRectangleBorder(
-        //       borderRadius: BorderRadius.circular(20),
-        //     ))
         .constrained(
             maxHeight: maxWidthHigh.isNotEmpty ? maxWidthHigh[0] : 500,
             maxWidth: maxWidthHigh.isNotEmpty ? maxWidthHigh[1] : 400)
@@ -60,7 +88,7 @@ class LoginView extends StatelessWidget {
   }
 
   Widget _admin(BuildContext context) {
-    ThemeData theme = Theme.of(context);
+    final ThemeData theme = Theme.of(context);
     return Text(
       'Admin Login',
       textAlign: TextAlign.center,
@@ -72,50 +100,37 @@ class LoginView extends StatelessWidget {
   }
 
   Widget _username() {
-    LoginController loginController = Get.find<LoginController>();
-    return FormBuilderTextField(
-      name: 'username',
-      initialValue: loginController.username.value,
+    return TextFormField(
+      controller: _usernameController,
       decoration: const InputDecoration(labelText: 'Username'),
-      // validator: FormBuilderValidators.compose([
-      //   FormBuilderValidators.maxLength(1, errorText: "Account does not exist"),
-      // ]),
     ).padding(horizontal: 20, top: 5);
   }
 
   Widget _password() {
-    LoginController loginController = Get.find<LoginController>();
-    return FormBuilderTextField(
-      name: 'password',
-      initialValue: loginController.password.value,
+    return TextFormField(
+      controller: _passwordController,
       decoration: const InputDecoration(labelText: 'Password'),
       obscureText: true,
-      // validator: FormBuilderValidators.compose([
-      //   FormBuilderValidators.maxLength(1, errorText: "Incorrect password"),
-      // ]),
     ).padding(horizontal: 20, top: 20);
   }
 
   Widget _address() {
-    LoginController loginController = Get.find<LoginController>();
-    return FormBuilderTextField(
-      name: 'address',
-      initialValue: loginController.address.value,
+    return TextFormField(
+      controller: _addressController,
       decoration: const InputDecoration(labelText: 'Address'),
-      // validator: FormBuilderValidators.compose([
-      //   FormBuilderValidators.required(),
-      //   FormBuilderValidators.match(RegExp(r"\\d+.\\d+.\\d+.\\d+:\\d+"),
-      //       errorText: "Format: [ip]:[port]"),
-      // ]),
     ).padding(horizontal: 20, top: 20);
   }
 
   Widget _signin() {
-    LoginController loginController = Get.find<LoginController>();
     return ElevatedButton(
-      onPressed: () async => {
-        if (_formKey.currentState?.saveAndValidate() ?? false)
-          {await loginController.toMain(data: _formKey.currentState!.value)}
+      onPressed: () async {
+        if (_formKey.currentState?.validate() ?? false) {
+          await _loginController.toMain(data: {
+            'address': _addressController.text,
+            'username': _usernameController.text,
+            'password': _passwordController.text,
+          });
+        }
       },
       child: const Text('Login'),
     ).padding(horizontal: 20, top: 40);
