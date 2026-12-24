@@ -36,6 +36,13 @@ jobs:
           $bytes = (Get-Item $zip).Length
           Write-Host "Windows zip size: $bytes bytes ($([math]::Round($bytes / 1MB, 2)) MB)"
           Get-Item "$rel/oasx.exe", "$rel/flutter_windows.dll", "$rel/data/app.so" | Select-Object Name, Length | Format-Table -AutoSize
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oasx-windows-perf-optimize
+          path: build/oasx_windows.zip
+          compression-level: 0
+          retention-days: 7
 
   android:
     runs-on: ubuntu-latest
@@ -57,3 +64,10 @@ jobs:
         run: |
           BYTES=$(stat -c%s build/app/outputs/flutter-apk/app-release.apk)
           echo "Android arm64 APK size: $BYTES bytes ($(awk "BEGIN {printf \"%.2f\", $BYTES/1048576}") MB)"
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oasx-android-arm64-perf-optimize
+          path: build/app/outputs/flutter-apk/app-release.apk
+          compression-level: 0
+          retention-days: 7
