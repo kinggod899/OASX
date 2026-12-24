@@ -8,11 +8,11 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 typedef MessageListener = void Function(dynamic message);
 
 void _logInfo(String message) {
-  if (kDebugMode) printInfo(info: message);
+  if (kDebugMode) debugPrint(message);
 }
 
 void _logError(String message) {
-  if (kDebugMode) printError(info: message);
+  if (kDebugMode) debugPrint(message);
 }
 
 class WebSocketService extends GetxService {
