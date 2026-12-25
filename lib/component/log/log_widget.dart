@@ -203,7 +203,9 @@ class _LogWidgetState extends State<LogWidget> {
   }
 
   void _scrollLogs({isJump = false, force = false, scrollOffset = -1}) {
-    if (!mounted || _scrollController == null || !_scrollController!.hasClients) {
+    if (!mounted ||
+        _scrollController == null ||
+        !_scrollController!.hasClients) {
       return;
     }
     if (_scrollScheduled && !force) return;
@@ -223,7 +225,8 @@ class _LogWidgetState extends State<LogWidget> {
       final double currentPos = _scrollController!.offset;
       final double distance = (targetPos - currentPos).abs();
       // 持续流式日志小距离增量或已在滚动中时直接跳转,避免反复打断动画
-      if (isJump || (!force && (distance < 160 || position.isScrollingNotifier.value))) {
+      if (isJump ||
+          (!force && (distance < 160 || position.isScrollingNotifier.value))) {
         _scrollController!.jumpTo(targetPos);
         return;
       }
@@ -265,8 +268,8 @@ class _LogWidgetState extends State<LogWidget> {
   }
 }
 
-/// 日志顶部操作栏
-class TopLogPanel extends StatelessWidget {
+/// 日志顶部操作栏（含按需展开的搜索与级别筛选栏）
+class TopLogPanel extends StatefulWidget {
   final LogMixin controller;
   final String title;
   final bool? enableCopy;
@@ -287,6 +290,34 @@ class TopLogPanel extends StatelessWidget {
   });
 
   @override
+  State<TopLogPanel> createState() => _TopLogPanelState();
+}
+
+class _TopLogPanelState extends State<TopLogPanel> {
+  static const _levels = ['', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
+  bool _showFilter = false;
+  late final TextEditingController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController =
+        TextEditingController(text: widget.controller.logSearchQuery.value);
+    _showFilter = widget.controller.logSearchQuery.value.isNotEmpty ||
+        widget.controller.logLevelFilter.value.isNotEmpty;
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  static const BoxConstraints _compactConstraints =
+      BoxConstraints(minWidth: 30, minHeight: 30);
+  static const EdgeInsets _compactPadding = EdgeInsets.all(4);
+
+  @override
   Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.fromLTRB(0, 0, 0, 10),
@@ -295,66 +326,197 @@ class TopLogPanel extends StatelessWidget {
         children: [
           // 顶部按钮控制面板
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(title,
+              Flexible(
+                child: Text(
+                  widget.title,
                   textAlign: TextAlign.left,
-                  style: Theme.of(context).textTheme.titleMedium),
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
               const Spacer(),
-              if (enableAutoScroll ?? true) _autoScrollButton(),
+              if (widget.enableAutoScroll ?? true) _autoScrollButton(),
               _wrapButton(),
-              if (enableCopy ?? true) _copyButton(),
-              if (enableClear ?? true) _deleteButton(),
-              if (enableCollapse ?? true) _collapseButton(),
+              _searchToggleButton(),
+              if (widget.enableCopy ?? true) _copyButton(),
+              _moreMenuButton(),
+              if (widget.enableClear ?? true) _deleteButton(),
+              if (widget.enableCollapse ?? true) _collapseButton(),
             ],
           ).paddingAll(8).constrained(height: 48),
-          // 底部
-          if (bottomChild != null) ...[
+          if (_showFilter) ...[
             const Divider(height: 1),
-            bottomChild!,
+            _buildFilterBar(context),
+          ],
+          // 底部
+          if (widget.bottomChild != null) ...[
+            const Divider(height: 1),
+            widget.bottomChild!,
           ],
         ],
       ),
     );
   }
 
+  Widget _buildFilterBar(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _searchController,
+            onChanged: widget.controller.setSearchQuery,
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: I18n.log_search_hint.tr,
+              prefixIcon: const Icon(Icons.search, size: 18),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              border: const OutlineInputBorder(),
+              suffixIcon: Obx(() =>
+                  widget.controller.logSearchQuery.value.isEmpty
+                      ? const SizedBox.shrink()
+                      : IconButton(
+                          icon: const Icon(Icons.close, size: 16),
+                          padding: EdgeInsets.zero,
+                          constraints: _compactConstraints,
+                          onPressed: () {
+                            _searchController.clear();
+                            widget.controller.setSearchQuery('');
+                          },
+                        )),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Obx(() {
+            final selected = widget.controller.logLevelFilter.value;
+            return Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: _levels.map((level) {
+                final label = level.isEmpty ? I18n.log_level_all.tr : level;
+                return ChoiceChip(
+                  label: Text(label, style: const TextStyle(fontSize: 12)),
+                  selected: selected == level,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onSelected: (_) => widget.controller.setLevelFilter(level),
+                );
+              }).toList(growable: false),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _searchToggleButton() {
+    return IconButton(
+      tooltip: I18n.log_search_hint.tr,
+      icon: Icon(_showFilter ? Icons.search_off : Icons.search, size: 20),
+      isSelected: _showFilter,
+      padding: _compactPadding,
+      constraints: _compactConstraints,
+      visualDensity: VisualDensity.compact,
+      onPressed: () => setState(() => _showFilter = !_showFilter),
+    );
+  }
+
+  Widget _moreMenuButton() {
+    return PopupMenuButton<String>(
+      tooltip: I18n.log_export.tr,
+      icon: const Icon(Icons.more_vert, size: 20),
+      padding: _compactPadding,
+      constraints: _compactConstraints,
+      onSelected: (value) {
+        if (value == 'copy_errors') {
+          widget.controller.copyErrorLogs();
+        } else if (value == 'export') {
+          final timestamp =
+              DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+          widget.controller
+              .exportLogs(fileName: '${widget.title}_$timestamp.log');
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: 'copy_errors',
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.error_outline, size: 18, color: Colors.red),
+              const SizedBox(width: 8),
+              Text(I18n.log_copy_errors.tr),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'export',
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.download_outlined, size: 18),
+              const SizedBox(width: 8),
+              Text(I18n.log_export.tr),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _copyButton() {
     return IconButton(
       icon: const Icon(Icons.content_copy_rounded, size: 18),
-      onPressed: () => controller.copyLogs(),
+      padding: _compactPadding,
+      constraints: _compactConstraints,
+      visualDensity: VisualDensity.compact,
+      onPressed: () => widget.controller.copyLogs(),
     );
   }
 
   Widget _wrapButton() {
     return Obx(() => IconButton(
-          tooltip: controller.wrapLog.value
+          tooltip: widget.controller.wrapLog.value
               ? I18n.log_wrap_on.tr
               : I18n.log_wrap_off.tr,
           icon: Icon(
-            controller.wrapLog.value ? Icons.wrap_text : Icons.short_text,
+            widget.controller.wrapLog.value ? Icons.wrap_text : Icons.short_text,
             size: 20,
           ),
-          isSelected: controller.wrapLog.value,
-          onPressed: controller.toggleWrapLog,
+          isSelected: widget.controller.wrapLog.value,
+          padding: _compactPadding,
+          constraints: _compactConstraints,
+          visualDensity: VisualDensity.compact,
+          onPressed: widget.controller.toggleWrapLog,
         ));
   }
 
   Widget _autoScrollButton() {
     return Obx(() => IconButton(
           icon: Icon(
-            controller.autoScroll.value ? Icons.flash_on : Icons.flash_off,
+            widget.controller.autoScroll.value ? Icons.flash_on : Icons.flash_off,
             size: 20,
           ),
-          onPressed: controller.toggleAutoScroll,
+          padding: _compactPadding,
+          constraints: _compactConstraints,
+          visualDensity: VisualDensity.compact,
+          onPressed: widget.controller.toggleAutoScroll,
         ));
   }
 
   Widget _deleteButton() {
     return IconButton(
       icon: const Icon(Icons.delete_outlined, size: 20),
+      padding: _compactPadding,
+      constraints: _compactConstraints,
+      visualDensity: VisualDensity.compact,
       onPressed: () {
         _LogHighlighter.clearCache();
-        controller.clearLog();
+        widget.controller.clearLog();
       },
     );
   }
@@ -362,12 +524,15 @@ class TopLogPanel extends StatelessWidget {
   Widget _collapseButton() {
     return Obx(() => IconButton(
           icon: Icon(
-            controller.collapseLog.value
+            widget.controller.collapseLog.value
                 ? Icons.expand_more
                 : Icons.expand_less,
             size: 20,
           ),
-          onPressed: () => controller.toggleCollapse(),
+          padding: _compactPadding,
+          constraints: _compactConstraints,
+          visualDensity: VisualDensity.compact,
+          onPressed: () => widget.controller.toggleCollapse(),
         ));
   }
 }
@@ -397,9 +562,11 @@ class _LogContentState extends State<LogContent> {
   int _widestLen = -1;
   int _lastLength = 0;
   String? _lastFirstLine;
+  String? _lastFilterKey;
   double _measuredWidth = 0;
   TextStyle? _measuredStyle;
   TextScaler? _measuredTextScaler;
+  String? _lastMeasuredLine;
 
   @override
   void dispose() {
@@ -420,6 +587,7 @@ class _LogContentState extends State<LogContent> {
   /// 不换行时的内容宽度:优先增量扫描新增行,仅在最长行/样式/缩放变化时重测 TextPainter
   double _contentWidth(
     List<String> logs,
+    String filterKey,
     TextStyle style,
     TextScaler textScaler,
     double viewportWidth,
@@ -430,13 +598,16 @@ class _LogContentState extends State<LogContent> {
       _widestLen = 0;
       _lastLength = 0;
       _lastFirstLine = null;
+      _lastFilterKey = filterKey;
       _measuredWidth = 0;
       return viewportWidth;
     }
 
     final firstLine = logs[0];
-    final canIncrement =
-        _lastLength > 0 && len >= _lastLength && firstLine == _lastFirstLine;
+    final canIncrement = _lastFilterKey == filterKey &&
+        _lastLength > 0 &&
+        len >= _lastLength &&
+        firstLine == _lastFirstLine;
     final startIndex = canIncrement ? _lastLength : 0;
     if (!canIncrement) {
       _widestLine = '';
@@ -453,6 +624,7 @@ class _LogContentState extends State<LogContent> {
     }
     _lastLength = len;
     _lastFirstLine = firstLine;
+    _lastFilterKey = filterKey;
 
     final widest = _widestLine ?? '';
     if (_measuredStyle != style ||
@@ -475,8 +647,6 @@ class _LogContentState extends State<LogContent> {
     return max(_measuredWidth, viewportWidth);
   }
 
-  String? _lastMeasuredLine;
-
   @override
   Widget build(BuildContext context) {
     final textScaler = MediaQuery.textScalerOf(context);
@@ -495,7 +665,16 @@ class _LogContentState extends State<LogContent> {
           child: Obx(() {
             final style = _selectStyle(context);
             final wrap = widget.controller.wrapLog.value;
-            final logs = widget.controller.logs;
+            final query = widget.controller.logSearchQuery.value;
+            final level = widget.controller.logLevelFilter.value;
+            final rawLogs = widget.controller.logs;
+            final trimmedQuery = query.trim().toLowerCase();
+            final List<String> logs = (trimmedQuery.isEmpty && level.isEmpty)
+                ? rawLogs
+                : rawLogs
+                    .where((line) =>
+                        LogMixin.matchesFilter(line, trimmedQuery, level))
+                    .toList(growable: false);
             final list = ListView.builder(
               controller: widget.scrollController,
               itemCount: logs.length,
@@ -517,6 +696,7 @@ class _LogContentState extends State<LogContent> {
             );
             if (wrap) return list.paddingAll(10);
             // 不换行:横向滚动查看超长日志
+            final filterKey = '$level::$trimmedQuery';
             return LayoutBuilder(builder: (context, constraints) {
               return Scrollbar(
                 controller: _horizontalController,
@@ -528,6 +708,7 @@ class _LogContentState extends State<LogContent> {
                   child: SizedBox(
                     width: _contentWidth(
                       logs,
+                      filterKey,
                       style,
                       textScaler,
                       constraints.maxWidth - 20,

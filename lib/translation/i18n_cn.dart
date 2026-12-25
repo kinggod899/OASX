@@ -126,6 +126,20 @@ final Map<String, String> _cn_ui = {
   I18n.run_now: '立即运行',
   I18n.run_later: '稍后运行',
   I18n.close_task: '关闭任务',
+  I18n.log_search_hint: '搜索日志...',
+  I18n.log_copy_errors: '仅复制报错',
+  I18n.log_export: '导出日志',
+  I18n.log_export_success: '日志已导出',
+  I18n.log_no_errors: '没有找到异常日志',
+  I18n.log_level_all: '全部',
+  I18n.start_all: '全部启动',
+  I18n.stop_all: '全部停止',
+  I18n.warning_count: '异常实例',
+  I18n.args_search_hint: '搜索参数...',
+  I18n.setting_save_failed: '保存失败',
+  I18n.invalid_number: '请输入合法数字',
+  I18n.value_out_of_range: '超出范围',
+  I18n.last_error: '最近异常',
 };
 
 final Map<String, String> _cn_menu = {

@@ -283,4 +283,18 @@ class I18n {
   static const String run_now = 'Run now';
   static const String run_later = 'Run later';
   static const String close_task = 'Close task';
+  static const String log_search_hint = 'Search logs...';
+  static const String log_copy_errors = 'Copy errors';
+  static const String log_export = 'Export logs';
+  static const String log_export_success = 'Logs exported';
+  static const String log_no_errors = 'No error logs found';
+  static const String log_level_all = 'ALL';
+  static const String start_all = 'Start all';
+  static const String stop_all = 'Stop all';
+  static const String warning_count = 'Warnings';
+  static const String args_search_hint = 'Search arguments...';
+  static const String setting_save_failed = 'Save failed';
+  static const String invalid_number = 'Invalid number';
+  static const String value_out_of_range = 'Out of range';
+  static const String last_error = 'Last error';
 }

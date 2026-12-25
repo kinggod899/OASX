@@ -98,6 +98,21 @@ class WebSocketService extends GetxService {
     }
     _logInfo("ws[$name] listeners removed");
   }
+
+  /// 应用切回前台时立即探活并重连已断开的客户端（重置退避计数）
+  Future<void> reconnectIfDisconnected() async {
+    final futures = <Future<void>>[];
+    for (final client in _clients.values) {
+      if (client._shouldReconnect &&
+          client.status.value != WsStatus.connected &&
+          client.status.value != WsStatus.connecting) {
+        futures.add(client.reconnectNow());
+      }
+    }
+    if (futures.isNotEmpty) {
+      await Future.wait(futures);
+    }
+  }
 }
 
 enum WsStatus {
@@ -129,8 +144,22 @@ class WebSocketClient {
   List<MessageListener> _listeners = const [];
   bool _shouldReconnect = true;
   int _reconnectCount = 0;
-  static const int maxReconnect = 3;
-  static const int maxReconnectAfterClosed = 2;
+
+  /// 指数退避延迟序列: 2s → 5s → 15s → 30s → 60s（封顶 60s，持续自愈）
+  static const List<Duration> backoffSteps = [
+    Duration(seconds: 2),
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+
+  static Duration nextBackoffDelay(int attempt) {
+    if (attempt <= 0) return backoffSteps.first;
+    final idx = (attempt - 1).clamp(0, backoffSteps.length - 1);
+    return backoffSteps[idx];
+  }
+
   final status = WsStatus.connecting.obs;
 
   WebSocketClient({
@@ -236,7 +265,16 @@ class WebSocketClient {
             listeners[i](msg);
           }
         },
-        onDone: _reconnect,
+        onDone: () {
+          if (!identical(_channel, channel)) return;
+          _logInfo("ws[$name] stream done");
+          if (status.value == WsStatus.reconnecting ||
+              status.value == WsStatus.closed) {
+            return;
+          }
+          status.value = WsStatus.closed;
+          _reconnect();
+        },
         onError: (e) async {
           _logError("ws[$name] error: $e");
           status.value = WsStatus.error;
@@ -247,10 +285,12 @@ class WebSocketClient {
       channel.sink.done.then((_) async {
         if (!identical(_channel, channel)) return;
         _logInfo("ws[$name] sink closed");
-        if (status.value != WsStatus.closed) {
-          status.value = WsStatus.closed;
-          await _reconnect();
+        if (status.value == WsStatus.reconnecting ||
+            status.value == WsStatus.closed) {
+          return;
         }
+        status.value = WsStatus.closed;
+        await _reconnect();
       });
     } on SocketException catch (e) {
       _logError("ws[$name] SocketException: $e");
@@ -301,7 +341,20 @@ class WebSocketClient {
     _logInfo("ws[$name] closed: $reason");
   }
 
-  /// reconnect webSocket when should reconnect. interval 2s
+  /// 立即取消等待中的退避定时器并发起重连（如从后台恢复到前台时调用）
+  Future<void> reconnectNow() async {
+    if (!_shouldReconnect ||
+        status.value == WsStatus.connected ||
+        status.value == WsStatus.connecting) {
+      return;
+    }
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectCount = 0;
+    await _connect();
+  }
+
+  /// 按指数退避策略重连 WebSocket（2s → 5s → 15s → 30s → 60s 封顶）
   Future<void> _reconnect() async {
     if (!_shouldReconnect) {
       _logInfo("ws[$name] not should reconnect");
@@ -314,31 +367,13 @@ class WebSocketClient {
       return;
     }
     _reconnectCount++;
-    if (_reconnectCount > maxReconnect) {
-      _logError("ws[$name] reconnect failed more than $maxReconnect times");
-      if (status.value != WsStatus.closed) {
-        _logError('ws[$name] try close and reconnect');
-        await _close(
-                WebSocketStatus.normalClosure, 'client try connect, but failed',
-                reconnect: true)
-            .timeout(const Duration(seconds: 2), onTimeout: () => false);
-      }
-      status.value = WsStatus.closed;
-      if (_reconnectCount > maxReconnect + maxReconnectAfterClosed) {
-        _reconnectCount = 0;
-        _logError('ws[$name] try reconnect after closed failed, finish');
-        return;
-      }
-    }
-    _logInfo("ws[$name] reconnecting... ($_reconnectCount)");
+    final delay = nextBackoffDelay(_reconnectCount);
+    _logInfo("ws[$name] reconnecting in ${delay.inSeconds}s... (#$_reconnectCount)");
     status.value = WsStatus.reconnecting;
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(
-      Duration(seconds: _reconnectCount <= 1 ? 0 : 2),
-      () {
-        _reconnectTimer = null;
-        _connect();
-      },
-    );
+    _reconnectTimer = Timer(delay, () {
+      _reconnectTimer = null;
+      _connect();
+    });
   }
 }

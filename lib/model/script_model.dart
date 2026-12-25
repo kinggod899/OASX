@@ -20,11 +20,14 @@ enum ScriptState {
 }
 
 class ScriptModel {
+  static const int maxLastErrorLength = 160;
+
   String name;
   final state = ScriptState.updating.obs;
   final runningTask = TaskItemModel('', '', '').obs;
   final pendingTaskList = <TaskItemModel>[].obs;
   final waitingTaskList = <TaskItemModel>[].obs;
+  final lastError = ''.obs;
 
   ScriptModel(this.name);
 
@@ -44,6 +47,23 @@ class ScriptModel {
     if (waitingTaskList != null &&
         !listEquals(this.waitingTaskList, waitingTaskList)) {
       this.waitingTaskList.assignAll(waitingTaskList);
+    }
+  }
+
+  void updateLastError(String raw) {
+    final normalized = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (normalized.isEmpty) return;
+    final summary = normalized.length > maxLastErrorLength
+        ? '${normalized.substring(0, maxLastErrorLength)}…'
+        : normalized;
+    if (lastError.value != summary) {
+      lastError.value = summary;
+    }
+  }
+
+  void clearLastError() {
+    if (lastError.value.isNotEmpty) {
+      lastError.value = '';
     }
   }
 

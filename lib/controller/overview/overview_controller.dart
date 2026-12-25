@@ -12,6 +12,8 @@ class OverviewController extends GetxController with LogMixin {
   @override
   void onInit() {
     super.onInit();
+    onClearLog = () => scriptModel.clearLastError();
+    seedLogs(scriptService.drainLogBuffer(name));
   }
 
   @override

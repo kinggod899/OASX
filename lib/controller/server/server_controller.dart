@@ -126,10 +126,16 @@ class ServerController extends GetxController with LogMixin {
     }
     // 部署后自动登录
     final address = _storage.read(StorageKey.address.name) ?? "";
-    if (address == '') return;
-    Future.delayed(const Duration(seconds: 1, milliseconds: 500), () async {
-      await Get.find<LoginController>().login(address, retries: 10);
+    if (address == '') {
       isDeployLoading.value = false;
+      return;
+    }
+    Future.delayed(const Duration(seconds: 1, milliseconds: 500), () async {
+      try {
+        await Get.find<LoginController>().login(address, retries: 10);
+      } finally {
+        isDeployLoading.value = false;
+      }
     });
   }
 

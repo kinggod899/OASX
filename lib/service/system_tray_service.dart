@@ -47,18 +47,46 @@ class SystemTrayService extends GetxService {
     }
   }
 
+  Future<void> _showMainWindow() async {
+    AppVisibility.setWindowVisible(true);
+    await windowManager.show();
+    await windowManager.focus();
+  }
+
   Future<void> _rebuildMenu() async {
+    final hasScriptService = Get.isRegistered<ScriptService>();
+    final scriptService = hasScriptService ? Get.find<ScriptService>() : null;
+    final running = scriptService?.runningCount ?? 0;
+    final warnings = scriptService?.warningCount ?? 0;
+    final statusSuffix = warnings > 0
+        ? ' (${I18n.running.tr}: $running / ${I18n.warning_count.tr}: $warnings)'
+        : ' (${I18n.running.tr}: $running)';
+
     final Menu mainMenu = Menu();
     await mainMenu.buildFrom([
-      SubMenu(label: I18n.script_list.tr, children: buildScriptMenuList()),
+      if (warnings > 0)
+        MenuItemLabel(
+          label: '⚠ ${I18n.warning_count.tr}: $warnings',
+          onClicked: (_) async => _showMainWindow(),
+        ),
+      SubMenu(
+        label: '${I18n.script_list.tr}$statusSuffix',
+        children: buildScriptMenuList(),
+      ),
+      if (scriptService != null && scriptService.scriptModelMap.isNotEmpty) ...[
+        MenuItemLabel(
+          label: I18n.start_all.tr,
+          onClicked: (_) async => scriptService.startAllScripts(),
+        ),
+        MenuItemLabel(
+          label: I18n.stop_all.tr,
+          onClicked: (_) async => scriptService.stopAllScripts(),
+        ),
+      ],
       MenuSeparator(),
       MenuItemLabel(
         label: I18n.showWindow.tr,
-        onClicked: (_) async {
-          AppVisibility.setWindowVisible(true);
-          await windowManager.show();
-          await windowManager.focus();
-        },
+        onClicked: (_) async => _showMainWindow(),
       ),
       MenuItemLabel(
         label: I18n.exit.tr,
@@ -77,8 +105,7 @@ class SystemTrayService extends GetxService {
       return [MenuItemLabel(label: I18n.empty.tr)];
     }
     final scriptService = Get.find<ScriptService>();
-    if (scriptService.scriptModelMap.isEmpty ||
-        scriptService.scriptModelMap.values.isEmpty) {
+    if (scriptService.scriptModelMap.isEmpty) {
       return [MenuItemLabel(label: I18n.empty.tr)];
     }
     return scriptService.scriptModelMap.values
@@ -88,9 +115,9 @@ class SystemTrayService extends GetxService {
               onClicked: (menuItem) async {
                 if (menuItem.checked) {
                   // 当前正在运行
-                  await Get.find<ScriptService>().stopScript(e.name);
+                  await scriptService.stopScript(e.name);
                 } else {
-                  await Get.find<ScriptService>().startScript(e.name);
+                  await scriptService.startScript(e.name);
                 }
                 await menuItem.setCheck(!menuItem.checked);
               },
@@ -99,9 +126,11 @@ class SystemTrayService extends GetxService {
   }
 
   String buildCheckBoxLabel(ScriptModel scriptModel) {
+    final prefix =
+        scriptModel.state.value == ScriptState.warning ? '⚠ ' : '';
     if (scriptModel.runningTask.value.isAllEmpty()) {
-      return scriptModel.name;
+      return '$prefix${scriptModel.name}';
     }
-    return '${scriptModel.name} - ${scriptModel.runningTask.value.taskName.value.tr}';
+    return '$prefix${scriptModel.name} - ${scriptModel.runningTask.value.taskName.value.tr}';
   }
 }

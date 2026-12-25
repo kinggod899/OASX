@@ -255,6 +255,7 @@ class HomeView extends GetView<HomeController> {
                   ],
                 ),
               ),
+              _buildLastError(context, scriptModel, compact: true),
               RepaintBoundary(child: _buildStatusLine(scriptModel)),
             ],
           ),
@@ -637,6 +638,7 @@ class HomeView extends GetView<HomeController> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
+                          _buildLastError(context, scriptModel),
                           const Spacer(flex: 2),
                         ],
                       ),
@@ -656,6 +658,40 @@ class HomeView extends GetView<HomeController> {
           ),
         );
       }),
+    );
+  }
+
+  Widget _buildLastError(BuildContext context, ScriptModel scriptModel,
+      {bool compact = false}) {
+    final err = scriptModel.lastError.value;
+    if (err.isEmpty) return const SizedBox.shrink();
+    final errorColor = Theme.of(context).colorScheme.error;
+    final row = Row(
+      children: [
+        Icon(Icons.error_outline, size: compact ? 13 : 14, color: errorColor),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            '${I18n.last_error.tr}: $err',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: compact ? 11 : 12, color: errorColor),
+          ),
+        ),
+      ],
+    );
+    return Tooltip(
+      message: err,
+      child: compact
+          ? Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 2.0),
+              child: row,
+            )
+          : Padding(
+              padding: const EdgeInsets.only(top: 4.0),
+              child: row,
+            ),
     );
   }
 

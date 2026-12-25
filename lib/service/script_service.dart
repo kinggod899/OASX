@@ -1,27 +1,45 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:oasx/api/api_client.dart';
+import 'package:oasx/component/log/log_mixin.dart';
 import 'package:oasx/controller/progress_snackbar_controller.dart';
 import 'package:oasx/model/const/storage_key.dart';
 import 'package:oasx/model/script_model.dart';
 import 'package:oasx/service/websocket_service.dart';
+import 'package:oasx/utils/app_visibility.dart';
 import 'package:oasx/utils/extension_utils.dart';
 import 'package:oasx/translation/i18n_content.dart';
 import 'package:oasx/views/overview/overview_view.dart';
 
 class ScriptService extends GetxService {
+  /// 未打开 Overview 的脚本保留最近 200 行日志（纯字符串定长环形缓冲）
+  static const int maxCachedLogLines = 200;
+
   final _storage = GetStorage();
   final wsService = Get.find<WebSocketService>();
   final scriptModelMap = <String, ScriptModel>{}.obs;
   final autoScriptList = <String>[].obs;
   final Map<String, StreamSubscription<WsStatus>> _statusSubs = {};
+  final Map<String, ListQueue<String>> _logBuffers = {};
+  bool _lastVisible = AppVisibility.visible.value;
+
+  int get runningCount => scriptModelMap.values
+      .where((m) => m.state.value == ScriptState.running)
+      .length;
+
+  int get warningCount => scriptModelMap.values
+      .where((m) => m.state.value == ScriptState.warning)
+      .length;
 
   @override
   Future<void> onInit() async {
+    _lastVisible = AppVisibility.visible.value;
+    AppVisibility.visible.addListener(_onVisibilityChanged);
     final scriptList = await ApiClient().getScriptList();
     if (scriptList.isNotEmpty) {
       await Future.wait(scriptList.map((name) => connectScript(name)));
@@ -37,6 +55,15 @@ class ScriptService extends GetxService {
       } catch (_) {}
     }
     super.onInit();
+  }
+
+  /// 应用切回前台时立即探活并重连断开的 WebSocket
+  void _onVisibilityChanged() {
+    final nowVisible = AppVisibility.visible.value;
+    if (nowVisible && !_lastVisible) {
+      wsService.reconnectIfDisconnected();
+    }
+    _lastVisible = nowVisible;
   }
 
   void _applySavedOrder() {
@@ -73,10 +100,12 @@ class ScriptService extends GetxService {
 
   @override
   Future<void> onClose() async {
+    AppVisibility.visible.removeListener(_onVisibilityChanged);
     for (final sub in _statusSubs.values) {
       await sub.cancel();
     }
     _statusSubs.clear();
+    _logBuffers.clear();
     await Future.wait([
       ...scriptModelMap.keys.map((e) => Future.wait([
             stopScript(e),
@@ -102,10 +131,20 @@ class ScriptService extends GetxService {
   }
 
   Future<void> startScript(String name) async {
-    if (!scriptModelMap.containsKey(name)) return;
+    final model = scriptModelMap[name];
+    if (model == null) return;
     if (isRunning(name)) return;
+    model.clearLastError();
     await connectScript(name);
     await wsService.send(name, 'start');
+  }
+
+  Future<void> startAllScripts() async {
+    await Future.wait(scriptModelMap.keys.toList().map(startScript));
+  }
+
+  Future<void> stopAllScripts() async {
+    await Future.wait(scriptModelMap.keys.toList().map(stopScript));
   }
 
   void wsListener(dynamic message, String name) {
@@ -159,9 +198,37 @@ class ScriptService extends GetxService {
   }
 
   void _appendLog(String name, String message) {
-    if (Get.isRegistered<OverviewController>(tag: name)) {
-      Get.find<OverviewController>(tag: name).addLog(message);
+    final lines = LogMixin.cleanLogLines(message);
+    if (lines.isEmpty) return;
+
+    final model = scriptModelMap[name];
+    if (model != null) {
+      for (final line in lines) {
+        if (LogMixin.isErrorLogLine(line)) {
+          model.updateLastError(line);
+        }
+      }
     }
+
+    if (Get.isRegistered<OverviewController>(tag: name)) {
+      Get.find<OverviewController>(tag: name).addCleanLines(lines);
+      return;
+    }
+
+    // 仅在未打开 Overview 时使用轻量定长环形缓冲,避免双份存储
+    final buf = _logBuffers.putIfAbsent(name, ListQueue<String>.new);
+    for (final line in lines) {
+      if (buf.length >= maxCachedLogLines) {
+        buf.removeFirst();
+      }
+      buf.addLast(line);
+    }
+  }
+
+  List<String> drainLogBuffer(String name) {
+    final buf = _logBuffers.remove(name);
+    if (buf == null || buf.isEmpty) return const [];
+    return buf.toList(growable: false);
   }
 
   Future<void> stopScript(String name) async {
@@ -193,6 +260,7 @@ class ScriptService extends GetxService {
   void deleteScriptModel(String name) {
     if (!scriptModelMap.containsKey(name)) return;
     _statusSubs.remove(name)?.cancel();
+    _logBuffers.remove(name);
     scriptModelMap.remove(name);
     wsService.close(name);
     autoScriptList.removeWhere((e) => e == name);

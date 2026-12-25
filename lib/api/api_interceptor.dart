@@ -51,14 +51,30 @@ class ApiInterceptor extends Interceptor {
     handler.resolve(response);
   }
 
+  String _extractErrorMessage(DioException err) {
+    final data = err.response?.data;
+    if (data is Map) {
+      final message = data['message'] ?? data['detail'];
+      if (message != null && message.toString().isNotEmpty) {
+        return message.toString();
+      }
+    } else if (data is String && data.trim().isNotEmpty) {
+      return _short(data.trim());
+    }
+    final statusMsg = err.response?.statusMessage;
+    if (statusMsg != null && statusMsg.isNotEmpty) return statusMsg;
+    if (err.message != null && err.message!.isNotEmpty) return err.message!;
+    return I18n.network_unknown_error.tr;
+  }
+
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     if (err.response == null) {
       handler.next(err);
       return;
     }
-    int code = err.response!.statusCode!;
-    String msg = err.response!.data!['message'];
+    final int code = err.response!.statusCode ?? 0;
+    final String msg = _extractErrorMessage(err);
     switch (code) {
       case 403:
         break;
