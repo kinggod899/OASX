@@ -126,8 +126,27 @@ class ScriptService extends GetxService {
     await _statusSubs.remove(name)?.cancel();
     final client = await wsService.connect(
         name: name, listener: (mg) => wsListener(mg, name), force: force);
-    _statusSubs[name] = client.status.listen((wsStatus) =>
-        scriptModelMap[name]?.update(state: wsStatus.scriptState));
+    final initModel = scriptModelMap[name];
+    if (initModel != null) {
+      final isNowConnected = client.status.value == WsStatus.connected;
+      if (isNowConnected) {
+        initModel.update(wsConnected: true);
+      } else {
+        initModel.update(
+            wsConnected: false, state: client.status.value.scriptState);
+      }
+    }
+    _statusSubs[name] = client.status.listen((wsStatus) {
+      final model = scriptModelMap[name];
+      if (model == null) return;
+      final isConnected = wsStatus == WsStatus.connected;
+      if (isConnected) {
+        // 仅标记已连接，真实运行/停止状态以服务端推送的 {"state": ...} 为准
+        model.update(wsConnected: true);
+      } else {
+        model.update(wsConnected: false, state: wsStatus.scriptState);
+      }
+    });
   }
 
   Future<void> startScript(String name) async {

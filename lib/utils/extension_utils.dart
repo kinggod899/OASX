@@ -44,12 +44,11 @@ extension WsStatusX on WsStatus {
     switch (this) {
       case WsStatus.connecting:
       case WsStatus.connected:
-        return ScriptState.running;
+      case WsStatus.closed:
+        return ScriptState.inactive;
       case WsStatus.reconnecting:
       case WsStatus.error:
         return ScriptState.warning;
-      case WsStatus.closed:
-        return ScriptState.updating;
     }
   }
 }

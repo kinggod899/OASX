@@ -84,11 +84,21 @@ class ServerController extends GetxController with LogMixin {
       '${rootPathServer.value}\\toolkit\\Lib\\site-packages\\adbutils\\binaries';
   String get pathScripts => '${rootPathServer.value}\\toolkit\\Scripts';
   String get pathPythonLib => '${rootPathServer.value}\\toolkit\\Lib\\site-packages';
-  Map<String, String> get pathPATH => {
-        'PATH':
-            '${rootPathServer.value};$pathGit;$pathPython;$pathAdb;$pathScripts',
-        'PYTHONPATH': '$pathPython;$pathPythonLib'
-      };
+  Map<String, String> get pathPATH {
+    final systemPath = Platform.environment['PATH'] ?? '';
+    final mergedPath = [
+      rootPathServer.value,
+      pathGit,
+      pathPython,
+      pathAdb,
+      pathScripts,
+      if (systemPath.isNotEmpty) systemPath,
+    ].join(';');
+    return {
+      'PATH': mergedPath,
+      'PYTHONPATH': '$pathPython;$pathPythonLib',
+    };
+  }
   Shell get getShell => Shell(
         workingDirectory: rootPathServer.value,
         runInShell: true,
@@ -113,13 +123,27 @@ class ServerController extends GetxController with LogMixin {
     }
     clearLog();
     shell!.kill();
-    await runShell('echo pathGit: $pathGit'); // 打印 pathGit 参数
-    await runShell('echo pathPython: $pathPython'); // 打印 pathPython 参数
-    await runShell('echo pathAdb: $pathAdb'); // 打印 pathAdb 参数
-    await runShell('echo pathScripts: $pathScripts'); // 打印 pathScripts 参数
-    // await runShell('.\\toolkit\\python.exe -m deploy.killOAS');
-    // 非阻塞启动web服务
-    runShell(".\\toolkit\\pythonw.exe  server.py");
+    addLog('INFO: pathGit: $pathGit');
+    addLog('INFO: pathPython: $pathPython');
+    addLog('INFO: pathAdb: $pathAdb');
+    addLog('INFO: pathScripts: $pathScripts');
+    // 以 detached 模式直接启动 pythonw.exe，脱离 OASX 进程的 stdout/stderr 管道，
+    // 防止关闭 OASX 窗口后服务端写入失效管道触发 OSError [Errno 22]。
+    try {
+      final pythonw = '${rootPathServer.value}\\toolkit\\pythonw.exe';
+      await Process.start(
+        pythonw,
+        const ['server.py'],
+        workingDirectory: rootPathServer.value,
+        environment: pathPATH,
+        mode: ProcessStartMode.detached,
+      );
+      addLog('INFO: OAS server started (detached)');
+    } catch (e) {
+      addLog('ERROR: Failed to start OAS server: $e');
+      isDeployLoading.value = false;
+      return;
+    }
     if (!autoLoginAfterDeploy.value) {
       isDeployLoading.value = false;
       return;

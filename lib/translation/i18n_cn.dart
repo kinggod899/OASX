@@ -140,6 +140,7 @@ final Map<String, String> _cn_ui = {
   I18n.invalid_number: '请输入合法数字',
   I18n.value_out_of_range: '超出范围',
   I18n.last_error: '最近异常',
+  I18n.waiting_schedule: '已连接，等待调度数据',
 };
 
 final Map<String, String> _cn_menu = {

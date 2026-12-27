@@ -297,4 +297,5 @@ class I18n {
   static const String invalid_number = 'Invalid number';
   static const String value_out_of_range = 'Out of range';
   static const String last_error = 'Last error';
+  static const String waiting_schedule = 'Connected, waiting for schedule';
 }

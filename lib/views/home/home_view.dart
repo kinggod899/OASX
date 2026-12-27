@@ -22,7 +22,13 @@ class HomeView extends GetView<HomeController> {
     if (scriptModel.waitingTaskList.isNotEmpty) {
       return '等待中 - ${scriptModel.waitingTaskList.first.taskName.value.tr}';
     }
-    return '与服务端断联'.tr;
+    if (!scriptModel.wsConnected.value) {
+      return '与服务端断联'.tr;
+    }
+    if (scriptModel.state.value == ScriptState.warning) {
+      return I18n.network_server_error.tr;
+    }
+    return I18n.waiting_schedule.tr;
   }
 
   Widget _getTaskTime(BuildContext context, ScriptModel scriptModel, TextStyle? style) {

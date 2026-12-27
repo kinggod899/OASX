@@ -28,6 +28,7 @@ class ScriptModel {
   final pendingTaskList = <TaskItemModel>[].obs;
   final waitingTaskList = <TaskItemModel>[].obs;
   final lastError = ''.obs;
+  final wsConnected = false.obs;
 
   ScriptModel(this.name);
 
@@ -35,8 +36,12 @@ class ScriptModel {
       {ScriptState? state,
       TaskItemModel? runningTask,
       List<TaskItemModel>? pendingTaskList,
-      List<TaskItemModel>? waitingTaskList}) {
+      List<TaskItemModel>? waitingTaskList,
+      bool? wsConnected}) {
     if (state != null && this.state.value != state) this.state.value = state;
+    if (wsConnected != null && this.wsConnected.value != wsConnected) {
+      this.wsConnected.value = wsConnected;
+    }
     if (runningTask != null && this.runningTask.value != runningTask) {
       this.runningTask.value = runningTask;
     }

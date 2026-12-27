@@ -5,6 +5,7 @@ import 'package:oasx/component/log/log_mixin.dart';
 import 'package:oasx/component/log/log_widget.dart';
 import 'package:oasx/model/script_model.dart';
 import 'package:oasx/service/websocket_service.dart';
+import 'package:oasx/utils/extension_utils.dart';
 import 'package:oasx/views/args/args_view.dart';
 
 class _TestLogController extends GetxController with LogMixin {}
@@ -20,6 +21,14 @@ void main() {
       expect(WebSocketClient.nextBackoffDelay(4), const Duration(seconds: 30));
       expect(WebSocketClient.nextBackoffDelay(5), const Duration(seconds: 60));
       expect(WebSocketClient.nextBackoffDelay(10), const Duration(seconds: 60));
+    });
+
+    test('连接中/已连接/已关闭不再误映射为 running', () {
+      expect(WsStatus.connecting.scriptState, ScriptState.inactive);
+      expect(WsStatus.connected.scriptState, ScriptState.inactive);
+      expect(WsStatus.closed.scriptState, ScriptState.inactive);
+      expect(WsStatus.reconnecting.scriptState, ScriptState.warning);
+      expect(WsStatus.error.scriptState, ScriptState.warning);
     });
   });
 
