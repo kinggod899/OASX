@@ -127,7 +127,16 @@ class WindowService extends GetxService with WindowListener {
   void onWindowMinimize() => AppVisibility.setWindowVisible(false);
 
   @override
-  void onWindowRestore() => AppVisibility.setWindowVisible(true);
+  void onWindowRestore() => AppVisibility.setForeground();
+
+  @override
+  void onWindowFocus() => AppVisibility.setForeground();
+
+  @override
+  void onWindowMaximize() => AppVisibility.setForeground();
+
+  @override
+  void onWindowUnmaximize() => AppVisibility.setForeground();
 
   @override
   void onWindowClose() async {

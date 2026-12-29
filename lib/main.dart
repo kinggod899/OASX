@@ -1,3 +1,6 @@
+import 'dart:io' show HttpOverrides;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get_storage/get_storage.dart';
@@ -7,6 +10,8 @@ import 'package:oasx/service/theme_service.dart';
 import 'package:oasx/service/websocket_service.dart';
 import 'package:oasx/service/window_service.dart';
 import 'package:oasx/utils/app_visibility.dart';
+import 'package:oasx/utils/network_utils.dart';
+import 'package:oasx/utils/platform_utils.dart';
 import 'package:responsive_builder/responsive_builder.dart';
 import 'package:get/get.dart';
 
@@ -17,6 +22,9 @@ import 'package:oasx/config/theme.dart' show lightTheme, darkTheme;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) {
+    HttpOverrides.global = LanBypassHttpOverrides();
+  }
   await initService();
 
   runApp(const OASXApp());
@@ -36,9 +44,18 @@ class _OASXAppState extends State<OASXApp> {
   void initState() {
     super.initState();
     _lifecycleListener = AppLifecycleListener(
-      onResume: () => AppVisibility.setLifecycleVisible(true),
-      onHide: () => AppVisibility.setLifecycleVisible(false),
-      onPause: () => AppVisibility.setLifecycleVisible(false),
+      onResume: AppVisibility.setForeground,
+      // 桌面端可见性由 WindowService 统一维护，避免系统事件不成对导致 UI 锁死在不可见状态
+      onHide: () {
+        if (!PlatformUtils.isDesktop) {
+          AppVisibility.setLifecycleVisible(false);
+        }
+      },
+      onPause: () {
+        if (!PlatformUtils.isDesktop) {
+          AppVisibility.setLifecycleVisible(false);
+        }
+      },
     );
   }
 

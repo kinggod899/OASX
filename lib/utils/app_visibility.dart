@@ -22,6 +22,13 @@ class AppVisibility {
     _sync();
   }
 
+  /// 窗口重新获焦/恢复/从托盘唤醒时强制置为可见，防止任一侧状态滞留 false 导致界面假死。
+  static void setForeground() {
+    _windowVisible = true;
+    _lifecycleVisible = true;
+    _sync();
+  }
+
   static void _sync() {
     final next = _windowVisible && _lifecycleVisible;
     if (visible.value != next) {

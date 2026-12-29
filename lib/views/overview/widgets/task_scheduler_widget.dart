@@ -16,15 +16,10 @@ class _SchedulerWidget extends StatelessWidget {
       <Widget>[
         Obx(() {
           return switch (controller.scriptModel.state.value) {
-            ScriptState.running => const RepaintBoundary(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    color: Colors.green,
-                  ),
-                ),
+            ScriptState.running => const Icon(
+                Icons.play_circle_filled_rounded,
+                size: 24,
+                color: Colors.green,
               ),
             ScriptState.inactive =>
               const Icon(Icons.donut_large, size: 26, color: Colors.grey),

@@ -248,7 +248,7 @@ class WebSocketClient {
       _logInfo("ws[$name] connecting to $address");
       final channel = WebSocketChannel.connect(Uri.parse(address));
       _channel = channel;
-      await channel.ready;
+      await channel.ready.timeout(const Duration(seconds: 8));
       if (!_shouldReconnect || !identical(_channel, channel)) {
         await channel.sink.close(WebSocketStatus.normalClosure, 'superseded');
         return;

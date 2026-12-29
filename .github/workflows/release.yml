@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.3.17)'
+        description: 'Release tag (e.g. v0.3.18)'
         required: true
-        default: 'v0.3.17'
+        default: 'v0.3.18'
       prerelease:
         description: 'Mark release as prerelease'
         required: false
@@ -95,14 +95,12 @@ jobs:
         run: |
           ls -la dist
           NOTES=$(cat <<'EOF'
-          ### 主要更新
-          - 性能优化：事件驱动批量日志刷新、预编译单遍日志高亮、增量宽行测量、托盘/最小化/后台自动暂停全应用动画与日志刷新、共享倒计时时钟、清理死缓存与 12 个冗余依赖、标题栏图标降采样解码
-          - 功能增强：日志搜索与级别筛选、仅复制报错行、跨平台导出日志、未打开脚本 200 行环形缓冲、WebSocket 指数退避（2s→60s）与切回前台立即探活、托盘异常数与全部启停、首页最近异常摘要、参数搜索/数字范围校验/保存失败回滚
-          - 稳定性修复：
-            - Windows 单实例互斥锁（重复启动自动唤醒已有窗口）
-            - 启动 OAS `server.py` 时改为 `ProcessStartMode.detached`，脱离父进程 stdout 管道，避免关闭 OASX 后触发 `OSError [Errno 22]`
-            - 修复 WebSocket `connecting/connected` 误映射为绿色运行状态，以及无调度数据时统一误报“与服务端断联”的问题
-            - 修复 `ApiInterceptor` 非 JSON 错误页空指针崩溃与 `ServerController` 空地址部署按钮一直转圈的问题
+          ### v0.3.18 主要更新
+          - 修复假死：桌面端仅由 `WindowService` 管理隐藏/恢复，并在 `onWindowFocus` / `onWindowRestore` / `onWindowMaximize` / `onWindowUnmaximize` 及托盘唤醒时调用 `AppVisibility.setForeground()`，避免单实例唤醒或系统事件不成对导致 `TickerMode`、日志刷新和倒计时永久卡住
+          - 局域网直连：新增全局 `LanBypassHttpOverrides`，让 `192.168.x.x`、`10.x.x.x`、`172.16-31.x.x`、`127.0.0.1`、`localhost`、`*.local` 等地址 HTTP/WebSocket 自动 `DIRECT` 直连，不再绕经系统代理（如 Clash 7897），公网域名（如 GitHub 更新检查）仍正常走代理；为 WebSocket `channel.ready` 增加 8s 超时
+          - 进一步降耗：首页运行中状态条与总览调度状态图标改为静态指示（去掉常驻 60/120fps 跑马灯/转圈），流式日志自动滚动改为直接 `jumpTo`，大幅降低长时间挂机可见时的 UI/Raster 线程 CPU 消耗
+          ### 既有优化
+          - 事件驱动批量日志刷新、预编译单遍日志高亮、增量宽行测量、日志搜索筛选导出、WebSocket 指数退避、Windows 单实例锁、`server.py` detached 启动、参数范围校验与保存失败回滚
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then

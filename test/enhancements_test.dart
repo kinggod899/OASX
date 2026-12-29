@@ -5,7 +5,9 @@ import 'package:oasx/component/log/log_mixin.dart';
 import 'package:oasx/component/log/log_widget.dart';
 import 'package:oasx/model/script_model.dart';
 import 'package:oasx/service/websocket_service.dart';
+import 'package:oasx/utils/app_visibility.dart';
 import 'package:oasx/utils/extension_utils.dart';
+import 'package:oasx/utils/network_utils.dart';
 import 'package:oasx/views/args/args_view.dart';
 
 class _TestLogController extends GetxController with LogMixin {}
@@ -175,6 +177,37 @@ void main() {
 
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+    });
+  });
+
+  group('局域网直连代理绕过与可见性恢复', () {
+    test('RFC1918/回环/链路本地/.local 地址走 DIRECT，公网域名走代理', () {
+      expect(isDirectLanHost('192.168.31.62'), isTrue);
+      expect(isDirectLanHost('127.0.0.1'), isTrue);
+      expect(isDirectLanHost('localhost'), isTrue);
+      expect(isDirectLanHost('::1'), isTrue);
+      expect(isDirectLanHost('10.0.0.8'), isTrue);
+      expect(isDirectLanHost('172.16.0.1'), isTrue);
+      expect(isDirectLanHost('172.31.255.254'), isTrue);
+      expect(isDirectLanHost('169.254.1.2'), isTrue);
+      expect(isDirectLanHost('[fe80::1]'), isTrue);
+      expect(isDirectLanHost('fd00::1'), isTrue);
+      expect(isDirectLanHost('my-pc.local'), isTrue);
+
+      expect(isDirectLanHost('172.15.255.255'), isFalse);
+      expect(isDirectLanHost('172.32.0.1'), isFalse);
+      expect(isDirectLanHost('8.8.8.8'), isFalse);
+      expect(isDirectLanHost('api.github.com'), isFalse);
+      expect(isDirectLanHost(''), isFalse);
+    });
+
+    test('setForeground 可同时从窗口隐藏与生命周期后台状态恢复可见', () {
+      AppVisibility.setWindowVisible(false);
+      AppVisibility.setLifecycleVisible(false);
+      expect(AppVisibility.visible.value, isFalse);
+
+      AppVisibility.setForeground();
+      expect(AppVisibility.visible.value, isTrue);
     });
   });
 }

@@ -707,13 +707,11 @@ class HomeView extends GetView<HomeController> {
     final pendingTaskList = scriptModel.pendingTaskList;
     final waitingTaskList = scriptModel.waitingTaskList;
 
-    // Service exception - show yellow/orange line
+    // Service exception - static amber line
     if (state == ScriptState.warning) {
-      return LinearProgressIndicator(
-        value: 1.0,
-        backgroundColor: Colors.amber.withOpacity(0.2),
+      return const ColoredBox(
         color: Colors.amber,
-        minHeight: 4,
+        child: SizedBox(height: 4, width: double.infinity),
       );
     }
 
@@ -721,28 +719,24 @@ class HomeView extends GetView<HomeController> {
     if (state == ScriptState.running) {
       // Check if there's an active running task
       final hasRunningTask = runningTask.taskName.value.isNotEmpty;
-      
+
       if (hasRunningTask) {
-        // Running task - green marquee animation
-        return LinearProgressIndicator(
-          value: null,
-          backgroundColor: Colors.green.withOpacity(0.2),
+        // Running task - static bright green bar (avoids continuous 60/120fps marquee repaints)
+        return const ColoredBox(
           color: Colors.green,
-          minHeight: 4,
+          child: SizedBox(height: 4, width: double.infinity),
         );
       }
-      
+
       // No running task, check if there are pending or waiting tasks
       final hasPendingTasks = pendingTaskList.isNotEmpty;
       final hasWaitingTasks = waitingTaskList.isNotEmpty;
-      
+
       if (hasPendingTasks || hasWaitingTasks) {
-        // Waiting task - green static line
-        return LinearProgressIndicator(
-          value: 1.0,
-          backgroundColor: Colors.green.withOpacity(0.2),
-          color: Colors.green,
-          minHeight: 4,
+        // Waiting task - muted static green bar
+        return ColoredBox(
+          color: Colors.green.withValues(alpha: 0.45),
+          child: const SizedBox(height: 4, width: double.infinity),
         );
       }
     }

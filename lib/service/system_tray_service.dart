@@ -28,9 +28,7 @@ class SystemTrayService extends GetxService {
     _systemTray.registerSystemTrayEventHandler((eventName) async {
       if (eventName == kSystemTrayEventClick) {
         // 单击默认显示窗口
-        AppVisibility.setWindowVisible(true);
-        await windowManager.show();
-        await windowManager.focus();
+        await _showMainWindow();
       } else if (eventName == kSystemTrayEventRightClick) {
         // 右键打开菜单
         await _rebuildMenu();
@@ -48,7 +46,7 @@ class SystemTrayService extends GetxService {
   }
 
   Future<void> _showMainWindow() async {
-    AppVisibility.setWindowVisible(true);
+    AppVisibility.setForeground();
     await windowManager.show();
     await windowManager.focus();
   }

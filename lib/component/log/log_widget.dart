@@ -224,9 +224,8 @@ class _LogWidgetState extends State<LogWidget> {
           scrollOffset == -1 ? position.maxScrollExtent : scrollOffset;
       final double currentPos = _scrollController!.offset;
       final double distance = (targetPos - currentPos).abs();
-      // 持续流式日志小距离增量或已在滚动中时直接跳转,避免反复打断动画
-      if (isJump ||
-          (!force && (distance < 160 || position.isScrollingNotifier.value))) {
+      // 持续流式日志直接跳转到底部,避免每批刷新都拉起 60/120fps 滚动动画
+      if (isJump || !force || position.isScrollingNotifier.value) {
         _scrollController!.jumpTo(targetPos);
         return;
       }
