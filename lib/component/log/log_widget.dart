@@ -662,41 +662,20 @@ class _LogContentState extends State<LogContent> {
         // SelectionArea 让多行日志可以连续拖选复制
         child: SelectionArea(
           child: Obx(() {
-            final style = _selectStyle(context);
             final wrap = widget.controller.wrapLog.value;
-            final query = widget.controller.logSearchQuery.value;
-            final level = widget.controller.logLevelFilter.value;
-            final rawLogs = widget.controller.logs;
-            final trimmedQuery = query.trim().toLowerCase();
-            final List<String> logs = (trimmedQuery.isEmpty && level.isEmpty)
-                ? rawLogs
-                : rawLogs
-                    .where((line) =>
-                        LogMixin.matchesFilter(line, trimmedQuery, level))
-                    .toList(growable: false);
-            final list = ListView.builder(
-              controller: widget.scrollController,
-              itemCount: logs.length,
-              itemBuilder: (context, index) {
-                final line = logs[index];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 1),
-                  child: Text.rich(
-                    TextSpan(
-                      style: style,
-                      children: _LogHighlighter.tokenize(line),
-                    ),
-                    softWrap: wrap,
-                    maxLines: wrap ? null : 1,
-                    overflow: wrap ? TextOverflow.clip : TextOverflow.visible,
-                  ),
-                );
-              },
-            );
-            if (wrap) return list.paddingAll(10);
-            // 不换行:横向滚动查看超长日志
-            final filterKey = '$level::$trimmedQuery';
+            if (wrap) {
+              return Obx(() {
+                final style = _selectStyle(context);
+                final query = widget.controller.logSearchQuery.value;
+                final level = widget.controller.logLevelFilter.value;
+                final logs = _filteredLogs(query.trim().toLowerCase(), level);
+                return _buildListView(logs, style, wrap: true);
+              }).paddingAll(10);
+            }
+            // 不换行: 将 LayoutBuilder/Scrollbar/SingleChildScrollView 置于内层 Obx 之外,
+            // 仅日志列表和内容宽度随数据刷新,避免每批日志都重建滚动容器
             return LayoutBuilder(builder: (context, constraints) {
+              final maxW = constraints.maxWidth - 20;
               return Scrollbar(
                 controller: _horizontalController,
                 thumbVisibility: true,
@@ -704,16 +683,24 @@ class _LogContentState extends State<LogContent> {
                   controller: _horizontalController,
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: SizedBox(
-                    width: _contentWidth(
-                      logs,
-                      filterKey,
-                      style,
-                      textScaler,
-                      constraints.maxWidth - 20,
-                    ),
-                    child: list,
-                  ).paddingAll(10),
+                  child: Obx(() {
+                    final style = _selectStyle(context);
+                    final query = widget.controller.logSearchQuery.value;
+                    final level = widget.controller.logLevelFilter.value;
+                    final trimmedQuery = query.trim().toLowerCase();
+                    final logs = _filteredLogs(trimmedQuery, level);
+                    final filterKey = '$level::$trimmedQuery';
+                    return SizedBox(
+                      width: _contentWidth(
+                        logs,
+                        filterKey,
+                        style,
+                        textScaler,
+                        maxW,
+                      ),
+                      child: _buildListView(logs, style, wrap: false),
+                    ).paddingAll(10);
+                  }),
                 ),
               );
             });
@@ -721,6 +708,37 @@ class _LogContentState extends State<LogContent> {
         ),
       ),
     ).constrained(width: double.infinity, height: double.infinity);
+  }
+
+  List<String> _filteredLogs(String trimmedQuery, String level) {
+    final rawLogs = widget.controller.logs;
+    if (trimmedQuery.isEmpty && level.isEmpty) return rawLogs;
+    return rawLogs
+        .where((line) => LogMixin.matchesFilter(line, trimmedQuery, level))
+        .toList(growable: false);
+  }
+
+  Widget _buildListView(List<String> logs, TextStyle style,
+      {required bool wrap}) {
+    return ListView.builder(
+      controller: widget.scrollController,
+      itemCount: logs.length,
+      itemBuilder: (context, index) {
+        final line = logs[index];
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 1),
+          child: Text.rich(
+            TextSpan(
+              style: style,
+              children: _LogHighlighter.tokenize(line),
+            ),
+            softWrap: wrap,
+            maxLines: wrap ? null : 1,
+            overflow: wrap ? TextOverflow.clip : TextOverflow.visible,
+          ),
+        );
+      },
+    );
   }
 
   TextStyle _selectStyle(BuildContext context) {

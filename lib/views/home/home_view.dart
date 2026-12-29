@@ -746,49 +746,100 @@ class HomeView extends GetView<HomeController> {
   }
 }
 
-/// 共享 1 秒时钟:所有等待卡片共用单个 Timer,且在窗口隐藏/最小化时自动停表
+/// 按显示粒度格式化倒计时：大于等于 1 分钟只显示到分钟（配合分钟级刷新降耗），最后一分钟显示秒
+@visibleForTesting
+String formatCountdownDuration(Duration duration) {
+  if (duration.isNegative) return '已超时';
+  String twoDigits(int n) => n.toString().padLeft(2, '0');
+
+  final days = duration.inDays;
+  final hours = twoDigits(duration.inHours.remainder(24));
+  final minutes = twoDigits(duration.inMinutes.remainder(60));
+  if (duration.inSeconds >= 60) {
+    return days > 0 ? '$days 天 $hours:$minutes 后执行' : '$hours:$minutes 后执行';
+  }
+  final seconds = twoDigits(duration.inSeconds.remainder(60));
+  return '$hours:$minutes:$seconds 后执行';
+}
+
+/// 自适应共享时钟：仅在任意倒计时进入最后 60 秒时每秒唤醒，其余时间按分钟边界唤醒；隐藏/无任务时完全停表
 class _CountdownClock {
   _CountdownClock._();
 
-  static final Set<VoidCallback> _listeners = {};
+  static final Set<_CountdownTimerState> _listeners = {};
   static Timer? _timer;
   static bool _visibilityHooked = false;
 
-  static void addListener(VoidCallback listener) {
+  static void addListener(_CountdownTimerState listener) {
     if (!_visibilityHooked) {
       AppVisibility.visible.addListener(_onVisibilityChanged);
       _visibilityHooked = true;
     }
     _listeners.add(listener);
-    _syncTimer();
+    _scheduleNext();
   }
 
-  static void removeListener(VoidCallback listener) {
+  static void removeListener(_CountdownTimerState listener) {
     _listeners.remove(listener);
-    _syncTimer();
+    _scheduleNext();
   }
+
+  static void notifyTargetChanged() => _scheduleNext();
 
   static void _onVisibilityChanged() {
-    _syncTimer();
     if (AppVisibility.visible.value && _listeners.isNotEmpty) {
       _tick();
+    } else {
+      _cancel();
     }
   }
 
-  static void _syncTimer() {
-    final shouldRun = _listeners.isNotEmpty && AppVisibility.visible.value;
-    if (shouldRun && _timer == null) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    } else if (!shouldRun && _timer != null) {
-      _timer?.cancel();
-      _timer = null;
+  static void _cancel() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  static void _scheduleNext() {
+    _cancel();
+    if (_listeners.isEmpty || !AppVisibility.visible.value) return;
+
+    final now = DateTime.now();
+    bool hasSubMinute = false;
+    Duration? nearestMinuteWait;
+
+    for (final listener in _listeners) {
+      final rem = listener.remainingAt(now);
+      if (rem == null || rem.isNegative) continue;
+      if (rem.inSeconds < 60) {
+        hasSubMinute = true;
+        break;
+      }
+      // 对齐到下一个整分切换点（最多 60s），remSec==0 时仅等 1s 以准确切入下一分钟/秒级显示
+      final remSec = rem.inSeconds % 60;
+      final waitSec = remSec == 0 ? 1 : remSec;
+      final candidate =
+          Duration(seconds: waitSec) + const Duration(milliseconds: 250);
+      if (nearestMinuteWait == null || candidate < nearestMinuteWait) {
+        nearestMinuteWait = candidate;
+      }
     }
+
+    final delay = hasSubMinute
+        ? const Duration(seconds: 1)
+        : nearestMinuteWait;
+    if (delay == null) return;
+
+    _timer = Timer(delay, () {
+      _timer = null;
+      _tick();
+    });
   }
 
   static void _tick() {
-    for (final listener in List<VoidCallback>.of(_listeners)) {
-      listener();
+    for (final listener in List<_CountdownTimerState>.of(_listeners)) {
+      listener._onTick();
     }
+    _scheduleNext();
   }
 }
 
@@ -805,12 +856,15 @@ class _CountdownTimerState extends State<_CountdownTimer> {
   DateTime? _target;
   Duration _remaining = Duration.zero;
 
+  Duration? remainingAt(DateTime now) =>
+      _target == null ? null : _target!.difference(now);
+
   @override
   void initState() {
     super.initState();
     _parseTarget();
     _updateRemaining(notify: false);
-    _CountdownClock.addListener(_onTick);
+    _CountdownClock.addListener(this);
   }
 
   @override
@@ -819,6 +873,7 @@ class _CountdownTimerState extends State<_CountdownTimer> {
     if (widget.targetTime != oldWidget.targetTime) {
       _parseTarget();
       _updateRemaining(notify: false);
+      _CountdownClock.notifyTargetChanged();
     }
   }
 
@@ -844,31 +899,15 @@ class _CountdownTimerState extends State<_CountdownTimer> {
 
   @override
   void dispose() {
-    _CountdownClock.removeListener(_onTick);
+    _CountdownClock.removeListener(this);
     super.dispose();
-  }
-
-  String _formatDuration(Duration duration) {
-    if (duration.isNegative) return '已超时';
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-
-    final days = duration.inDays;
-    final hours = twoDigits(duration.inHours.remainder(24));
-    final minutes = twoDigits(duration.inMinutes.remainder(60));
-    final seconds = twoDigits(duration.inSeconds.remainder(60));
-
-    if (days > 0) {
-      return '$days 天 $hours:$minutes:$seconds 后执行';
-    } else {
-      return '$hours:$minutes:$seconds 后执行';
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
       child: Text(
-        _formatDuration(_remaining),
+        formatCountdownDuration(_remaining),
         style: widget.style,
         overflow: TextOverflow.ellipsis,
       ),

@@ -9,6 +9,7 @@ import 'package:oasx/utils/app_visibility.dart';
 import 'package:oasx/utils/extension_utils.dart';
 import 'package:oasx/utils/network_utils.dart';
 import 'package:oasx/views/args/args_view.dart';
+import 'package:oasx/views/home/home_view.dart';
 
 class _TestLogController extends GetxController with LogMixin {}
 
@@ -208,6 +209,37 @@ void main() {
 
       AppVisibility.setForeground();
       expect(AppVisibility.visible.value, isTrue);
+    });
+  });
+
+  group('长期挂机优化回归：倒计时粒度与滚动日志淘汰', () {
+    test('倒计时 >= 1 分钟只显示到分钟，< 1 分钟显示秒，负数显示已超时', () {
+      expect(formatCountdownDuration(const Duration(seconds: -5)), '已超时');
+      expect(formatCountdownDuration(const Duration(seconds: 45)), '00:00:45 后执行');
+      expect(formatCountdownDuration(const Duration(minutes: 1)), '00:01 后执行');
+      expect(
+        formatCountdownDuration(const Duration(hours: 2, minutes: 5, seconds: 33)),
+        '02:05 后执行',
+      );
+      expect(
+        formatCountdownDuration(
+            const Duration(days: 1, hours: 3, minutes: 7, seconds: 59)),
+        '1 天 03:07 后执行',
+      );
+    });
+
+    test('日志超过 maxLines 时仅滚动淘汰超出部分而非腰斩一半', () async {
+      final c = _TestLogController();
+      c.onInit();
+      c.logs.addAll(List.generate(c.maxLines, (i) => 'INFO old $i'));
+      c.addLog(List.generate(10, (i) => 'INFO new $i').join('\n'));
+
+      await Future<void>.delayed(const Duration(milliseconds: 280));
+      c.onClose();
+
+      expect(c.logs.length, c.maxLines);
+      expect(c.logs.first, 'INFO old 10');
+      expect(c.logs.last, 'INFO new 9');
     });
   });
 }

@@ -26,6 +26,8 @@ class ScriptService extends GetxService {
   final autoScriptList = <String>[].obs;
   final Map<String, StreamSubscription<WsStatus>> _statusSubs = {};
   final Map<String, ListQueue<String>> _logBuffers = {};
+  final Set<String> _logSubscribed = {};
+  String? _activeLogScript;
   bool _lastVisible = AppVisibility.visible.value;
 
   int get runningCount => scriptModelMap.values
@@ -57,13 +59,58 @@ class ScriptService extends GetxService {
     super.onInit();
   }
 
-  /// 应用切回前台时立即探活并重连断开的 WebSocket
+  /// 应用可见性变化：前台立即探活重连并恢复当前日志页订阅；隐藏/最小化则退订所有原始日志
   void _onVisibilityChanged() {
     final nowVisible = AppVisibility.visible.value;
     if (nowVisible && !_lastVisible) {
       wsService.reconnectIfDisconnected();
     }
     _lastVisible = nowVisible;
+    _syncLogSubscriptions();
+  }
+
+  /// 设置当前正在查看日志页的脚本（传 null 表示首页/参数页等非日志视图）
+  void setActiveLogScript(String? name) {
+    if (_activeLogScript == name) return;
+    _activeLogScript = name;
+    _syncLogSubscriptions();
+  }
+
+  /// 按需同步各脚本的后端日志订阅状态，仅在已连接时发送控制指令
+  void _syncLogSubscriptions() {
+    final canReceive = AppVisibility.visible.value;
+    for (final name in scriptModelMap.keys) {
+      if (!wsService.isConnected(name)) continue;
+      final wantSubscribed = canReceive && _activeLogScript == name;
+      final isSubscribed = _logSubscribed.contains(name);
+      if (wantSubscribed && !isSubscribed) {
+        _logSubscribed.add(name);
+        wsService.send(name, 'subscribe_log');
+      } else if (!wantSubscribed && isSubscribed) {
+        _logSubscribed.remove(name);
+        wsService.send(name, 'unsubscribe_log');
+      }
+    }
+  }
+
+  /// 释放非当前查看脚本的 OverviewController（仅保留最近 200 行纯字符串环形缓冲）
+  void evictInactiveOverviewControllers(String? keepName) {
+    for (final name in scriptModelMap.keys) {
+      if (name == keepName) continue;
+      if (!Get.isRegistered<OverviewController>(tag: name)) continue;
+      final ctrl = Get.find<OverviewController>(tag: name);
+      if (ctrl.logs.isNotEmpty) {
+        final buf = _logBuffers.putIfAbsent(name, ListQueue<String>.new);
+        buf.clear();
+        final start = ctrl.logs.length > maxCachedLogLines
+            ? ctrl.logs.length - maxCachedLogLines
+            : 0;
+        for (int i = start; i < ctrl.logs.length; i++) {
+          buf.addLast(ctrl.logs[i]);
+        }
+      }
+      Get.delete<OverviewController>(tag: name, force: true);
+    }
   }
 
   void _applySavedOrder() {
@@ -106,6 +153,7 @@ class ScriptService extends GetxService {
     }
     _statusSubs.clear();
     _logBuffers.clear();
+    _logSubscribed.clear();
     await Future.wait([
       ...scriptModelMap.keys.map((e) => Future.wait([
             stopScript(e),
@@ -115,6 +163,12 @@ class ScriptService extends GetxService {
     ]);
     scriptModelMap.clear();
     super.onClose();
+  }
+
+  void _onScriptWsConnected(String name) {
+    // 新建立连接时后端默认处于已订阅态（兼容旧客户端），随后按当前视图决定是否立即退订
+    _logSubscribed.add(name);
+    _syncLogSubscriptions();
   }
 
   Future<void> connectScript(String name, {bool force = false}) async {
@@ -131,7 +185,9 @@ class ScriptService extends GetxService {
       final isNowConnected = client.status.value == WsStatus.connected;
       if (isNowConnected) {
         initModel.update(wsConnected: true);
+        _onScriptWsConnected(name);
       } else {
+        _logSubscribed.remove(name);
         initModel.update(
             wsConnected: false, state: client.status.value.scriptState);
       }
@@ -143,7 +199,9 @@ class ScriptService extends GetxService {
       if (isConnected) {
         // 仅标记已连接，真实运行/停止状态以服务端推送的 {"state": ...} 为准
         model.update(wsConnected: true);
+        _onScriptWsConnected(name);
       } else {
+        _logSubscribed.remove(name);
         model.update(wsConnected: false, state: wsStatus.scriptState);
       }
     });
@@ -191,6 +249,15 @@ class ScriptService extends GetxService {
     }
     final model = scriptModelMap[name];
     if (model == null) return;
+    if (data.containsKey('last_error')) {
+      final err = data['last_error']?.toString() ?? '';
+      if (err.isEmpty) {
+        model.clearLastError();
+      } else {
+        model.updateLastError(err);
+      }
+      return;
+    }
     if (data.containsKey('state')) {
       model.update(state: ScriptState.getState(data['state']));
       return;
@@ -280,6 +347,8 @@ class ScriptService extends GetxService {
     if (!scriptModelMap.containsKey(name)) return;
     _statusSubs.remove(name)?.cancel();
     _logBuffers.remove(name);
+    _logSubscribed.remove(name);
+    if (_activeLogScript == name) _activeLogScript = null;
     scriptModelMap.remove(name);
     wsService.close(name);
     autoScriptList.removeWhere((e) => e == name);

@@ -36,6 +36,18 @@ class NavCtrl extends GetxController {
         navNameList[idx] == selectedScript.value) {
       return;
     }
+    final nextScript = navNameList[idx];
+    final scriptService =
+        Get.isRegistered<ScriptService>() ? Get.find<ScriptService>() : null;
+
+    // 先注册目标控制器，再切换响应式状态，避免 Overview.build 查不到 tag
+    if (idx != 0 && !Get.isRegistered<OverviewController>(tag: nextScript)) {
+      Get.put(
+          tag: nextScript,
+          permanent: true,
+          OverviewController(name: nextScript));
+    }
+
     // 切换二级菜单的
     if (idx == 0) {
       selectedMenu.value = 'Home';
@@ -48,16 +60,11 @@ class NavCtrl extends GetxController {
     // 切换导航栏的
     selectedIndex.value = idx;
     // ignore: invalid_use_of_protected_member
-    selectedScript.value = navNameList[idx];
+    selectedScript.value = nextScript;
 
-    // 注册控制器的
-    if (!Get.isRegistered<OverviewController>(tag: selectedScript.value) &&
-        idx != 0) {
-      Get.put(
-          tag: selectedScript.value,
-          permanent: true,
-          OverviewController(name: selectedScript.value));
-    }
+    // 释放非当前查看脚本的 OverviewController（保留 200 行纯字符串环形缓冲）并按需切换日志订阅
+    scriptService?.evictInactiveOverviewControllers(idx == 0 ? null : nextScript);
+    scriptService?.setActiveLogScript(idx == 0 ? null : nextScript);
   }
 
   // 获取能够有内容的二级菜单
@@ -82,6 +89,15 @@ class NavCtrl extends GetxController {
       return;
     }
     selectedMenu.value = menu;
+
+    if (Get.isRegistered<ScriptService>()) {
+      final scriptService = Get.find<ScriptService>();
+      scriptService.setActiveLogScript(
+        (menu == 'Overview' && selectedScript.value != 'Home')
+            ? selectedScript.value
+            : null,
+      );
+    }
 
     // args的切换
     if (['Home', 'Overview', 'Updater', 'Tool'].contains(menu)) {

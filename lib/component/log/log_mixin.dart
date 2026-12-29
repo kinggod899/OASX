@@ -19,10 +19,13 @@ mixin LogMixin on GetxController {
   int get maxBuffer => 1000;
 
   /// max burst line when refreshing
-  int get maxBurst => 50;
+  int get maxBurst => 80;
 
   /// min burst line when refreshing
   int get minBurst => 1;
+
+  /// coalesce interval for streaming log UI refreshes (~6.7 Hz)
+  Duration get flushInterval => const Duration(milliseconds: 150);
 
   /// ui log
   final logs = <String>[].obs;
@@ -122,7 +125,7 @@ mixin LogMixin on GetxController {
     if (_refreshTimer != null || _pendingLogs.isEmpty || !_canFlush) {
       return;
     }
-    _refreshTimer = Timer(const Duration(milliseconds: 50), () {
+    _refreshTimer = Timer(flushInterval, () {
       _refreshTimer = null;
       if (_pendingLogs.isEmpty || !_canFlush) {
         return;
@@ -140,9 +143,9 @@ mixin LogMixin on GetxController {
   void _removeUIOldLogs() {
     // 非自动滚动状态下,且未溢出(已删除溢出部分),则不删除旧日志,使用户可以停留
     if (!autoScroll.value) return;
-    // UI 限制：当日志超过 maxLines 时，删除一半日志
+    // UI 限制：滚动淘汰超出 maxLines 的少量旧行，避免腰斩一半导致滚动条跳动与大幅重排
     if (logs.length > maxLines) {
-      final int removeCount = (logs.length / 2).floor();
+      final int removeCount = logs.length - maxLines;
       logs.removeRange(0, removeCount);
     }
   }

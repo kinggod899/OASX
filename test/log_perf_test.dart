@@ -19,7 +19,7 @@ void main() {
     final sub = c.logs.listen((_) => notifications++);
 
     c.addLog(List.generate(20, (i) => 'INFO line $i').join('\n'));
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
 
     await sub.cancel();
     c.onClose();
@@ -34,11 +34,11 @@ void main() {
 
     AppVisibility.setWindowVisible(false);
     c.addLog('INFO hidden 1\nINFO hidden 2');
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     expect(c.logs, isEmpty);
 
     AppVisibility.setWindowVisible(true);
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     c.onClose();
 
     expect(c.logs, ['INFO hidden 1', 'INFO hidden 2']);
@@ -50,11 +50,11 @@ void main() {
 
     c.toggleCollapse();
     c.addLog('INFO collapsed');
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     expect(c.logs, isEmpty);
 
     c.toggleCollapse();
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     c.onClose();
 
     expect(c.logs, ['INFO collapsed']);
@@ -73,7 +73,7 @@ void main() {
 
     c.autoScroll.value = false;
     AppVisibility.setWindowVisible(true);
-    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    await Future<void>.delayed(const Duration(milliseconds: 2900));
     c.onClose();
 
     expect(c.logs.length, lessThanOrEqualTo(c.maxBuffer));

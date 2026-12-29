@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.3.18)'
+        description: 'Release tag (e.g. v0.3.19)'
         required: true
-        default: 'v0.3.18'
+        default: 'v0.3.19'
       prerelease:
         description: 'Mark release as prerelease'
         required: false
@@ -95,12 +95,11 @@ jobs:
         run: |
           ls -la dist
           NOTES=$(cat <<'EOF'
-          ### v0.3.18 主要更新
-          - 修复假死：桌面端仅由 `WindowService` 管理隐藏/恢复，并在 `onWindowFocus` / `onWindowRestore` / `onWindowMaximize` / `onWindowUnmaximize` 及托盘唤醒时调用 `AppVisibility.setForeground()`，避免单实例唤醒或系统事件不成对导致 `TickerMode`、日志刷新和倒计时永久卡住
-          - 局域网直连：新增全局 `LanBypassHttpOverrides`，让 `192.168.x.x`、`10.x.x.x`、`172.16-31.x.x`、`127.0.0.1`、`localhost`、`*.local` 等地址 HTTP/WebSocket 自动 `DIRECT` 直连，不再绕经系统代理（如 Clash 7897），公网域名（如 GitHub 更新检查）仍正常走代理；为 WebSocket `channel.ready` 增加 8s 超时
-          - 进一步降耗：首页运行中状态条与总览调度状态图标改为静态指示（去掉常驻 60/120fps 跑马灯/转圈），流式日志自动滚动改为直接 `jumpTo`，大幅降低长时间挂机可见时的 UI/Raster 线程 CPU 消耗
-          ### 既有优化
-          - 事件驱动批量日志刷新、预编译单遍日志高亮、增量宽行测量、日志搜索筛选导出、WebSocket 指数退避、Windows 单实例锁、`server.py` detached 启动、参数范围校验与保存失败回滚
+          ### v0.3.19 主要更新（长期挂机低耗专项）
+          - **按需推日志**：配合 `yys-plan-a` 后端新增 `subscribe_log` / `unsubscribe_log` 协议（兼容旧客户端）；隐藏到托盘或离开 Overview 日志页时自动退订原始日志，后端仅在出现 `ERROR/CRITICAL` 时推送轻量 `last_error` 摘要刷新首页卡片
+          - **日志渲染减负**：批刷间隔放宽至 `150ms`（`maxBurst` 提至 `80`），超过 `maxLines` 时仅滚动淘汰多余旧行（不再腰斩 400 行导致跳动与大幅重排）；不换行模式下将 `LayoutBuilder` / `Scrollbar` / `SingleChildScrollView` 移出内层 `Obx`
+          - **WebSocket 20s 心跳 & 内存回收**：IO 平台（Windows/Android）通过条件导入启用 `pingInterval: 20s` 及时探测半开连接；切换脚本或回首页时释放非当前脚本的 `OverviewController`（保留最近 200 行纯字符串环形缓冲）
+          - **倒计时自适应降频**：剩余时间 `≥ 1 分钟` 按分钟显示并对齐整分刷新（挂机唤醒频次降约 60 倍），仅在最后 60 秒按秒刷新，全部超时/隐藏时完全停表
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then

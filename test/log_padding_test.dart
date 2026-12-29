@@ -21,7 +21,7 @@ void main() {
     c.addLog(padded(''));
     c.addLog('\n');
 
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     c.onClose();
 
     expect(c.logs.length, 2);
@@ -43,7 +43,7 @@ void main() {
         '${'BBB '.padRight(80)}\n'
         '${'THE-VERY-END'.padRight(80)}\n');
 
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     c.onClose();
 
     expect(c.logs, ['AAA', 'BBB', 'THE-VERY-END']);

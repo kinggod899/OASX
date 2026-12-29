@@ -5,6 +5,8 @@ import 'package:get/get.dart';
 import 'package:oasx/api/api_client.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'ws_connector_stub.dart' if (dart.library.io) 'ws_connector_io.dart';
+
 typedef MessageListener = void Function(dynamic message);
 
 void _logInfo(String message) {
@@ -59,6 +61,9 @@ class WebSocketService extends GetxService {
     await client._connect();
     return client;
   }
+
+  bool isConnected(String name) =>
+      _clients[name]?.status.value == WsStatus.connected;
 
   /// use manager sends message to script socket
   Future<void> send(String name, String message) async {
@@ -246,7 +251,7 @@ class WebSocketClient {
         address = address.replaceAll('http://', '');
       }
       _logInfo("ws[$name] connecting to $address");
-      final channel = WebSocketChannel.connect(Uri.parse(address));
+      final channel = connectWebSocket(Uri.parse(address));
       _channel = channel;
       await channel.ready.timeout(const Duration(seconds: 8));
       if (!_shouldReconnect || !identical(_channel, channel)) {
