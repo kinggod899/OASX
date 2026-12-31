@@ -241,5 +241,21 @@ void main() {
       expect(c.logs.first, 'INFO old 10');
       expect(c.logs.last, 'INFO new 9');
     });
+
+    test('replaceLogs 原子替换日志、清空待刷队列并按 maxLines 截断', () async {
+      final c = _TestLogController();
+      c.onInit();
+      c.logs.addAll(['INFO stale 1', 'INFO stale 2']);
+      c.addLog('INFO queued stale');
+
+      final replay = List.generate(c.maxLines + 25, (i) => 'INFO tail $i');
+      c.replaceLogs(replay);
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      c.onClose();
+
+      expect(c.logs.length, c.maxLines);
+      expect(c.logs.first, 'INFO tail 25');
+      expect(c.logs.last, 'INFO tail ${c.maxLines + 24}');
+    });
   });
 }

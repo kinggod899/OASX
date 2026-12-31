@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.3.19)'
+        description: 'Release tag (e.g. v0.3.20)'
         required: true
-        default: 'v0.3.19'
+        default: 'v0.3.20'
       prerelease:
         description: 'Mark release as prerelease'
         required: false
@@ -95,6 +95,8 @@ jobs:
         run: |
           ls -la dist
           NOTES=$(cat <<'EOF'
+          ### v0.3.20 主要更新
+          - **补齐断档日志**：配合 `yys-plan-a` 后端在收到 `subscribe_log` 时倒序读取当天日志文件末尾最近 500 行并通过 `{"log_tail": [...]}` 回传；OASX 在切回日志页、从托盘/最小化恢复或断线重连时自动原子替换显示，保留低耗按需订阅的同时不再出现日志断档或重复
           ### v0.3.19 主要更新（长期挂机低耗专项）
           - **按需推日志**：配合 `yys-plan-a` 后端新增 `subscribe_log` / `unsubscribe_log` 协议（兼容旧客户端）；隐藏到托盘或离开 Overview 日志页时自动退订原始日志，后端仅在出现 `ERROR/CRITICAL` 时推送轻量 `last_error` 摘要刷新首页卡片
           - **日志渲染减负**：批刷间隔放宽至 `150ms`（`maxBurst` 提至 `80`），超过 `maxLines` 时仅滚动淘汰多余旧行（不再腰斩 400 行导致跳动与大幅重排）；不换行模式下将 `LayoutBuilder` / `Scrollbar` / `SingleChildScrollView` 移出内层 `Obx`

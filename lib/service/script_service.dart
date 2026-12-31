@@ -166,9 +166,14 @@ class ScriptService extends GetxService {
   }
 
   void _onScriptWsConnected(String name) {
-    // 新建立连接时后端默认处于已订阅态（兼容旧客户端），随后按当前视图决定是否立即退订
+    // 新建立连接时后端默认处于已订阅态（兼容旧客户端）；若当前正在查看该脚本日志，
+    // 主动再发一次 subscribe_log 以触发后端补发断线期间漏掉的最近 500 行。
     _logSubscribed.add(name);
-    _syncLogSubscriptions();
+    if (AppVisibility.visible.value && _activeLogScript == name) {
+      wsService.send(name, 'subscribe_log');
+    } else {
+      _syncLogSubscriptions();
+    }
   }
 
   Future<void> connectScript(String name, {bool force = false}) async {
@@ -255,6 +260,30 @@ class ScriptService extends GetxService {
         model.clearLastError();
       } else {
         model.updateLastError(err);
+      }
+      return;
+    }
+    final logTail = data['log_tail'];
+    if (logTail is List) {
+      final lines = logTail.map((e) => e.toString()).toList(growable: false);
+      if (lines.isNotEmpty) {
+        for (final line in lines) {
+          if (LogMixin.isErrorLogLine(line)) {
+            model.updateLastError(line);
+          }
+        }
+        if (Get.isRegistered<OverviewController>(tag: name)) {
+          Get.find<OverviewController>(tag: name).replaceLogs(lines);
+        } else {
+          final buf = _logBuffers.putIfAbsent(name, ListQueue<String>.new);
+          buf.clear();
+          final start = lines.length > maxCachedLogLines
+              ? lines.length - maxCachedLogLines
+              : 0;
+          for (int i = start; i < lines.length; i++) {
+            buf.addLast(lines[i]);
+          }
+        }
       }
       return;
     }

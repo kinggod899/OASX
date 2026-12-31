@@ -205,6 +205,17 @@ mixin LogMixin on GetxController {
     logs.addAll(start == 0 ? lines : lines.sublist(start));
   }
 
+  /// 用服务端补发的最近日志原子替换当前显示列表（去重、不断档，仅触发一次 UI 刷新）
+  void replaceLogs(List<String> lines) {
+    _cancelTimer();
+    _pendingLogs.clear();
+    final start = lines.length > maxLines ? lines.length - maxLines : 0;
+    logs.assignAll(start == 0 ? lines : lines.sublist(start));
+    if (autoScroll.value) {
+      scrollLogs?.call(force: true, scrollOffset: -1);
+    }
+  }
+
   List<String> getFilteredLogs() {
     final query = logSearchQuery.value.trim().toLowerCase();
     final level = logLevelFilter.value;
